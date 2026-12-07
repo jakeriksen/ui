@@ -74,9 +74,11 @@ function usePopupTrigger<P extends Primitive, S extends SlotName<P>>(
     shortcut,
     feature,
     joined,
+    rank,
   }: {
     controller: () => object | undefined
     joined?: Joined
+    rank?: number
     plain?: () => Attrs
     inside?: Type<PopupTriggerScope<P>>
     shortcut?: () => string | undefined
@@ -100,7 +102,7 @@ function usePopupTrigger<P extends Primitive, S extends SlotName<P>>(
     }
     return handle
   }
-  return useOutsidePart(owner, slot, props, { joined }, plain)
+  return useOutsidePart(owner, slot, props, { joined }, plain, rank)
 }
 
 // A part of the popup that can sit inside its trigger, like a select's value:
@@ -163,10 +165,11 @@ function usePopupContent<P extends Primitive, S extends SlotName<P>>(
 // A part that renders where its popup's content does, like a backdrop.
 function usePopupLayer<P extends Primitive, S extends SlotName<P>>(
   root: PopupRoot<P>,
-  slot: S
+  slot: S,
+  props?: () => PropsOf<P, S>
 ) {
   const around = inject(PopupScope, { optional: true })
-  return usePart(root.handle, slot, undefined, {
+  return usePart(root.handle, slot, props, {
     portal: () => root.container() ?? around?.container(),
   })
 }
@@ -175,12 +178,19 @@ function usePopupLayer<P extends Primitive, S extends SlotName<P>>(
 function usePopupShortcut<P extends Primitive>(
   scope: Type<PopupRoot<P>>,
   inside: Type<PopupTriggerScope<P>>,
-  shortcut: () => string | undefined
+  shortcut: () => string | undefined,
+  feature?: Feature
 ) {
   const root = inject(scope, { optional: true })
   const trigger = inject(inside, { optional: true })
   const part = useOutsidePart(
-    () => (trigger?.root() ?? root ?? undefined)?.handle,
+    () => {
+      const handle = (trigger?.root() ?? root ?? undefined)?.handle
+      if (handle && feature) {
+        useFeature(handle, feature)
+      }
+      return handle
+    },
     "shortcut" as SlotName<P>,
     () =>
       ({ shortcut: shortcut() ?? trigger?.shortcut() }) as PropsOf<

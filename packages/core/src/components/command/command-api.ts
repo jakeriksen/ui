@@ -33,7 +33,11 @@ import {
   shortcutOf,
 } from "../../foundation/shortcuts/shortcut-slot"
 import { shortcuts } from "../../foundation/shortcuts/shortcuts"
-import { createChange } from "../../foundation/kernel/input-source"
+import { runsShortcut } from "../../foundation/shortcuts/create-shortcuts"
+import {
+  changeSource,
+  createChange,
+} from "../../foundation/kernel/input-source"
 import { deriveFromOptions } from "../../foundation/kernel/derive"
 
 type CommandStore = Omit<AutocompleteCoreState, "items"> & {
@@ -50,6 +54,9 @@ type CommandStore = Omit<AutocompleteCoreState, "items"> & {
   error: { key: string; reason: unknown } | null
   // Apple keyboard conventions for shortcut names. Neutral until the client binds.
   apple: boolean
+  // Whether the list is in the page, so the field can point at it. Null until
+  // the field binds, like on a server, where the list renders after it.
+  listed: boolean | null
 }
 
 // What a command part registers with: its props, the group it's in, and the page it's on.
@@ -82,6 +89,7 @@ function initialCommandState(options: CommandOptions): CommandStore {
     apple: initialApple(),
     mounts: 0,
     settled: false,
+    listed: null,
     // Inline, so focus never has to move into the list.
     focusInList: false,
     groupLabels: [],
@@ -254,13 +262,14 @@ function commandApiBody(
     }
     // A shortcut's key press is already handled, so `onSelect` gets a fresh event to cancel.
     const selection = event && !event.defaultPrevented ? event : selectEvent()
-    const results = [props?.onSelect?.(selection)]
+    const source = changeSource("action", event)
+    const results = [props?.onSelect?.(selection, { source })]
     const page = props?.page ?? (data?.items ? data.value : undefined)
     if (!selection.defaultPrevented) {
       if (page !== undefined) {
         push(page, reason, event)
       } else {
-        results.push(options().onAction?.(key, { event }))
+        results.push(options().onAction?.(key, { event, source }))
       }
     }
     const pending = results.filter(isPromise)
@@ -284,6 +293,14 @@ function commandApiBody(
     const { value, query, pages } = store.get()
     switch (event.key) {
       case "Enter": {
+        // A modified Enter that a shortcut claims is left to it. Otherwise it
+        // runs the command, whose `onSelect` reads the modifiers.
+        if (
+          (event.ctrlKey || event.metaKey || event.altKey) &&
+          runsShortcut(shortcuts, event)
+        ) {
+          return
+        }
         if (value === null) {
           // The search isn't form data, so Enter never submits a form around it.
           if (!isComposing(event)) {

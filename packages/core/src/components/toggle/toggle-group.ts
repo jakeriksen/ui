@@ -11,9 +11,10 @@ import {
 import { createRovingFocus } from "../../foundation/focus/roving-focus"
 import { watchFormDisabled } from "../../foundation/forms/form"
 import { createController } from "../../foundation/kernel/controller"
-import type {
-  ChangeDetails,
-  ChangeOptions,
+import {
+  byAgent,
+  type ChangeDetails,
+  type ChangeOptions,
 } from "../../foundation/kernel/details"
 import { definePrimitive } from "../../foundation/kernel/primitive"
 import type {
@@ -161,7 +162,15 @@ type State = {
   scopeDisabled: boolean
 }
 
-type Item = { key: string; el: HTMLElement; disabled: () => boolean }
+type Item = {
+  key: string
+  el: HTMLElement
+  disabled: () => boolean
+  hear?: (
+    pressed: boolean,
+    options: { reason?: "press"; event?: Event }
+  ) => boolean
+}
 
 const isGroupDisabled = (state: State) =>
   state.disabled || state.formDisabled || state.scopeDisabled
@@ -254,6 +263,25 @@ function toggleGroupApiBody(
     return pressed || multiple || deselectable
   }
 
+  // An agent presses as a person would, so each toggle it changes hears first
+  // and can cancel, as the toggle's own press lets it.
+  function heard(
+    keys: string[],
+    pressed: (key: string) => boolean,
+    { reason, event }: ToggleGroupChangeOptions
+  ) {
+    return (
+      !byAgent() ||
+      keys.every(
+        (key) =>
+          items.get(key)?.hear?.(pressed(key), {
+            reason: reason === "item-press" ? "press" : undefined,
+            event,
+          }) ?? true
+      )
+    )
+  }
+
   function press(
     key: string,
     pressed: boolean,
@@ -281,21 +309,25 @@ function toggleGroupApiBody(
       { reason = "imperative", event }: ToggleGroupChangeOptions = {}
     ) {
       const order = ordered().map((item) => item.key)
-      return change(
-        "value",
-        store.get().multiple
-          ? inOrder([...new Set(value)], order)
-          : value.slice(0, 1),
-        {
-          reason,
-          event,
-        }
+      const current = store.get().value
+      const next = store.get().multiple
+        ? inOrder([...new Set(value)], order)
+        : value.slice(0, 1)
+      const changed = [
+        ...next.filter((key) => !current.includes(key)),
+        ...current.filter((key) => !next.includes(key)),
+      ]
+      return (
+        heard(changed, (key) => next.includes(key), { reason, event }) &&
+        change("value", next, { reason, event })
       )
     },
     isPressed,
     // A value none of the toggles on the page has is one a person can't press.
     toggle: (value: string, details: ToggleGroupChangeOptions = {}) =>
       (isPressed(value) || !ordered().length || !!items.get(value)) &&
+      allows(value, !isPressed(value)) &&
+      heard([value], () => !isPressed(value), details) &&
       press(value, !isPressed(value), details),
     focus(value?: string) {
       if (value !== undefined) {
@@ -319,16 +351,22 @@ function toggleGroupApiBody(
       inToolbar: () => scope() !== own,
       // Each toggle is its own instance, so the agent bridge reads a toggle's marks here.
       elementOf: (key: string) => items.get(key)?.el,
-      keys: () => ordered().map((item) => item.key),
+      items: () =>
+        ordered().map((item) => ({
+          value: item.key,
+          element: item.el,
+          disabled: item.disabled(),
+        })),
       // A toggle joins by its value, and the roving group by a key of its own,
       // which stays unique in a toolbar that holds several groups.
       register(
         key: string,
         rovingKey: string,
         el: HTMLElement,
-        disabled: () => boolean
+        disabled: () => boolean,
+        hear?: Item["hear"]
       ) {
-        const remove = items.add({ key, el, disabled })
+        const remove = items.add({ key, el, disabled, hear })
         const leave = scope().bind(el, {
           key: rovingKey,
           props: { disabled, preferred: () => isPressed(key) },

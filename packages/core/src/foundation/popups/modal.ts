@@ -170,7 +170,9 @@ function insideScroller(el: Element, view: Window) {
   for (
     let node: Element | null = el;
     node && node !== body && node !== documentElement;
-    node = node.parentElement
+    node =
+      node.parentElement ??
+      (node.parentNode instanceof ShadowRoot ? node.parentNode.host : null)
   ) {
     if (canScroll(node, view)) {
       return true
@@ -231,7 +233,8 @@ function guardTouch(modal: HTMLElement) {
     doc,
     "touchstart",
     (event) => {
-      const target = event.target instanceof Element ? event.target : null
+      const [first] = event.composedPath()
+      const target = first instanceof Element ? first : null
       const touch = event.touches[0]
       start = { x: touch?.clientX ?? 0, y: touch?.clientY ?? 0 }
       stopped = false
@@ -271,7 +274,7 @@ function guardTouch(modal: HTMLElement) {
     doc,
     "touchend",
     (event) => {
-      const target = event.target
+      const [target] = event.composedPath()
       if (
         event.defaultPrevented ||
         !stopped ||
@@ -309,9 +312,17 @@ function guardTouch(modal: HTMLElement) {
   }
 }
 
-// A carousel's slides are live, but they are page content, so they go inert with the page.
-const liveRegions =
-  '[aria-live]:not([aria-live="off"]):not([data-slot="carousel-content"]),[role="status"],[role="alert"],[role="log"],output'
+// A carousel's slides and a calendar's heading are live, but they are page
+// content, so they go inert with the page. So does a region that is set to off.
+const liveRegions = [
+  '[aria-live]:not([data-slot="carousel-content"]):not([data-slot="calendar-heading"])',
+  '[role="status"]',
+  '[role="alert"]',
+  '[role="log"]',
+  "output",
+]
+  .map((selector) => `${selector}:not([aria-live="off"])`)
+  .join(",")
 
 function parentOf(node: Node) {
   const parent = node.parentNode
@@ -366,7 +377,7 @@ function applyInert(keep: Element[]) {
       }
     }
   }
-  return () => {
+  const release = () => {
     for (const el of changed) {
       const count = shared.inert.get(el)
       if (count === undefined) {
@@ -375,15 +386,15 @@ function applyInert(keep: Element[]) {
       if (count <= 1) {
         const wrote = watches.get(el)?.()
         watches.delete(el)
-        if (!wrote) {
-          el.inert = false
-        }
+        // Written again when the page keeps it, so a tab stop inside hears the modal let go.
+        el.inert = !!wrote
         shared.inert.delete(el)
       } else {
         shared.inert.set(el, count - 1)
       }
     }
   }
+  return Object.assign(release, { changed })
 }
 
 // An `inert` the page writes while a modal holds the element is the page's to
@@ -409,6 +420,11 @@ function watchInert(el: HTMLElement) {
   })
 }
 
+// Whether a modal made `el` inert, which it takes back once it closes.
+function inertByModal(el: Element) {
+  return shared.inert.has(el)
+}
+
 // Makes everything inert except the given elements, their ancestors and live
 // regions. Works without portals: siblings along each ancestor path become
 // inert, across shadow roots. `keep` exempts another element later, like a
@@ -417,18 +433,45 @@ function inertOutside(keep: HTMLElement[]) {
   let current: Element[] = keep
   let release = applyInert(current)
   let done = false
+  // The page can move an element the modal made inert into a kept one, which
+  // frees it, or back out while the modal is open, which makes it inert again.
+  const Observer = keep[0]?.ownerDocument.defaultView?.MutationObserver
+  const outside = (node: Node) =>
+    node.isConnected && !current.some((kept) => kept.contains(node))
+  const moves =
+    Observer &&
+    new Observer((records) => {
+      const movedIn =
+        records.some((record) => record.addedNodes.length) &&
+        release.changed.some((el) => current.some((kept) => kept.contains(el)))
+      const movedOut = records.some((record) =>
+        [...record.removedNodes].some(outside)
+      )
+      if (movedIn || movedOut) {
+        swap(current)
+      }
+    })
+  const observeKept = () => {
+    moves?.disconnect()
+    for (const el of current) {
+      moves?.observe(el, { childList: true, subtree: true })
+    }
+  }
   const swap = (next: Element[]) => {
     const previous = release
     current = next
     release = applyInert(next)
     previous()
+    observeKept()
   }
+  observeKept()
   return Object.assign(
     () => {
       if (done) {
         return
       }
       done = true
+      moves?.disconnect()
       release()
     },
     {
@@ -448,6 +491,7 @@ function inertOutside(keep: HTMLElement[]) {
 }
 
 export {
+  inertByModal,
   inertOutside,
   lockScroll,
   measureScrollerEarly,

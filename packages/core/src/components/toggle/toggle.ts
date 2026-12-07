@@ -20,6 +20,7 @@ import {
   type ChangeOptions,
 } from "../../foundation/kernel/details"
 import { definePrimitive } from "../../foundation/kernel/primitive"
+import { setFromGroup } from "../../foundation/kernel/store"
 import type {
   Named,
   PrimitiveContext,
@@ -113,6 +114,9 @@ type ToggleOptions = {
  */
 type ToggleInternalOptions = ToggleOptions & {
   group?: () => ToggleGroupApi | undefined
+  // The group's controlled value as the renderer has it now, before the
+  // group's own options take it.
+  groupValue?: readonly string[]
   toolbar?: () => RovingScope | undefined
 }
 
@@ -170,12 +174,13 @@ const scopeOf = (options: ToggleInternalOptions) =>
 function fromGroup(
   group: ToggleGroupApi,
   key: string,
-  toolbar: RovingScope | undefined
+  toolbar: RovingScope | undefined,
+  value?: readonly string[]
 ) {
   return {
     roving: true,
     focusableWhenDisabled: true,
-    pressed: group.isPressed(key),
+    pressed: value ? value.includes(key) : group.isPressed(key),
     groupDisabled: group.internal.disabled() || !!toolbar?.disabled(),
     orientation: group.internal.orientation(),
   }
@@ -211,7 +216,7 @@ function toggleState(options: ToggleInternalOptions & { id: string }): State {
     return own
   }
   const joined = group
-    ? fromGroup(group, keyOf(options), toolbar)
+    ? fromGroup(group, keyOf(options), toolbar, options.groupValue)
     : { ...own, ...fromToolbar(toolbar!) }
   return {
     ...own,
@@ -233,6 +238,18 @@ function toggleApiBody(
   const scope = () => scopeOf(options())
   const key = () => options().value ?? id
 
+  function hear(
+    pressed: boolean,
+    { reason = "imperative", event }: ToggleChangeOptions
+  ) {
+    const details = createDetails(
+      { reason, event },
+      changeSource(reason, event)
+    )
+    options().onPressedChange?.(pressed, details)
+    return !details.canceled
+  }
+
   function write(
     pressed: boolean,
     { reason = "imperative", event }: ToggleChangeOptions = {}
@@ -241,17 +258,12 @@ function toggleApiBody(
     if (!owner) {
       return change("pressed", pressed, { reason, event })
     }
-    if (!owner.internal.allows(key(), pressed)) {
-      return false
-    }
     // The toggle hears first and can cancel. Then the group decides, and the
     // toggle follows its value.
-    const details = createDetails(
-      { reason, event },
-      changeSource(reason, event)
-    )
-    options().onPressedChange?.(pressed, details)
-    if (details.canceled) {
+    if (
+      !owner.internal.allows(key(), pressed) ||
+      !hear(pressed, { reason, event })
+    ) {
       return false
     }
     return owner.internal.press(key(), pressed, {
@@ -286,7 +298,7 @@ function toggleApiBody(
           // which one the toggle sees.
           const toolbar = options().toolbar?.()
           // A web component can upgrade before its group, so this also sets what creation couldn't.
-          store.set({
+          setFromGroup(store, {
             ...(owner
               ? fromGroup(owner, key(), toolbar)
               : fromToolbar(toolbar ?? roving)),
@@ -294,7 +306,7 @@ function toggleApiBody(
           })
         }
         const leave = owner
-          ? owner.internal.register(key(), id, el, disabled)
+          ? owner.internal.register(key(), id, el, disabled, hear)
           : roving.bind(el, { key: id, props: { disabled } })
         // The tab stop, which a toolbar holds for groups inside it, and then
         // the group's value and settings.
@@ -349,6 +361,7 @@ const togglePrimitive = /* @__PURE__ */ definePrimitive({
     controller: "value",
     // Internal: passed by renderers.
     group: "value",
+    groupValue: "list",
     toolbar: "value",
   },
   state: toggleState,
@@ -357,7 +370,12 @@ const togglePrimitive = /* @__PURE__ */ definePrimitive({
     const group = options.group?.()
     if (group) {
       return {
-        ...fromGroup(group, keyOf(options), options.toolbar?.()),
+        ...fromGroup(
+          group,
+          keyOf(options),
+          options.toolbar?.(),
+          options.groupValue
+        ),
         disabled: !!options.disabled,
       }
     }

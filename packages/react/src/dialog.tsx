@@ -4,7 +4,11 @@ import {
   type DialogTriggerProps,
 } from "@ui-sdk/core/dialog"
 import * as React from "react"
-import { dialogParts, type TriggerPartProps } from "./dialog-parts"
+import {
+  dialogParts,
+  dialogShortcut,
+  type TriggerPartProps,
+} from "./dialog-parts"
 import { sheetViewport } from "./popup"
 
 const parts = dialogParts(dialogPrimitive, "Dialog", sheetViewport)
@@ -39,6 +43,13 @@ function DialogTrigger(
 const DialogBackdrop = parts.Backdrop
 
 /**
+ * A full-screen element around the content, which goes into the top layer in its stead. It's optional: give it
+ * `overflow-y: auto` to scroll a dialog taller than the screen with its backdrop. A press on it is an outside press.
+ * @experimental
+ */
+const DialogViewport = parts.Viewport
+
+/**
  * The dialog itself, named by its title and described by its description.
  * @stable
  */
@@ -67,7 +78,7 @@ const DialogClose = parts.Close
  * Shows a trigger's shortcut, like `⌘K`, inside the trigger. Hidden from screen readers, which hear `aria-keyshortcuts`.
  * @stable
  */
-const DialogShortcut = parts.Shortcut
+const DialogShortcut = /* @__PURE__ */ dialogShortcut(dialogPrimitive, "Dialog")
 
 export { createDialogController } from "@ui-sdk/core/dialog"
 export type {
@@ -110,6 +121,8 @@ export type {
   DialogShortcutState,
   DialogTriggerProps,
   DialogTriggerState,
+  DialogViewportProps,
+  DialogViewportState,
 } from "@ui-sdk/core/dialog"
 
 export {
@@ -122,4 +135,5 @@ export {
   DialogShortcut,
   DialogTitle,
   DialogTrigger,
+  DialogViewport,
 }

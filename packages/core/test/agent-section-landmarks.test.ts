@@ -133,3 +133,19 @@ test("a secret element a legend points to names nothing", () => {
   expect(sections).toEqual(["Draft", "Payment"])
   expect(found).not.toContain("4242")
 })
+
+test("an element inside a secret region that a fieldset points to names nothing", () => {
+  const { sections, found } = twoFieldsets((legend, name) => {
+    const region = document.body.appendChild(document.createElement("div"))
+    const namer = region.appendChild(document.createElement("h2"))
+    namer.id = `namer-${name.replace(" ", "-")}`
+    namer.textContent = name
+    legend.parentElement!.setAttribute("aria-labelledby", namer.id)
+    legend.textContent = "Payment"
+    if (name !== "Draft") {
+      region.setAttribute("data-agent-secret", "")
+    }
+  })
+  expect(sections).toEqual(["Draft", "Payment"])
+  expect(found).not.toContain("4242")
+})

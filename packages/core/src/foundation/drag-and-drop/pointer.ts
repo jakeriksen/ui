@@ -403,14 +403,14 @@ function requestLock(el: HTMLElement) {
   } catch {}
 }
 
-// Swallows the click a drag's release sends, so the drag doesn't press what
-// it ends on, like a link. Call it in the release's task, or on the press with
-// `untilRelease`. It stops after the release's task, or at the next press, so
-// a later click goes through.
+// Swallows the click a drag's release sends, unless it lands on `spared`.
+// Call it in the release's task, or on the press with `untilRelease`. It
+// stops after that task, or at the next press, so a later click goes through.
 function swallowNextClick(
   doc: Document,
   untilRelease = false,
-  pointerId?: number
+  pointerId?: number,
+  spared: Element[] = []
 ) {
   const view = doc.defaultView ?? window
   // With `pointerId`, another pointer's press, release or click, like a second finger's, leaves it armed.
@@ -422,12 +422,16 @@ function swallowNextClick(
     if (!ours(event)) {
       return
     }
-    event.preventDefault()
-    event.stopPropagation()
+    if (!spared.some((el) => el.contains(event.target as Node))) {
+      event.preventDefault()
+      event.stopPropagation()
+    }
     doc.removeEventListener("click", swallow, true)
+    doc.removeEventListener("auxclick", swallow, true)
   }
   const forget = () => {
     doc.removeEventListener("click", swallow, true)
+    doc.removeEventListener("auxclick", swallow, true)
     doc.removeEventListener("pointerdown", press, true)
     doc.removeEventListener("pointerup", release, true)
     doc.removeEventListener("pointercancel", release, true)
@@ -435,6 +439,7 @@ function swallowNextClick(
   const press = (event: Event) => ours(event) && forget()
   const release = (event: Event) => ours(event) && view.setTimeout(forget)
   doc.addEventListener("click", swallow, true)
+  doc.addEventListener("auxclick", swallow, true)
   doc.addEventListener("pointerdown", press, true)
   if (!untilRelease) {
     return view.setTimeout(forget)

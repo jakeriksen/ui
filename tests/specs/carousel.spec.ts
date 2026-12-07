@@ -221,6 +221,16 @@ test.describe("loop", () => {
     await expect(nextButton(page)).toBeEnabled()
   })
 
+  test("centered slides under half the viewport wide start on the first slide", async ({
+    page,
+    open,
+  }) => {
+    await open("carousel", { loop: "", align: "center", "per-view": "2.5" })
+    await settled(page)
+    await expect(slideLink(page, 0)).toBeInViewport({ ratio: 1 })
+    expect(await lastAction(page)).toBe("")
+  })
+
   test("Next on the last slide carries on the same way to the first", async ({
     page,
   }) => {
@@ -416,5 +426,34 @@ test.describe("more", () => {
       content: ".carousel-slide { flex-basis: 100% !important }",
     })
     await expectShown(page, 2)
+  })
+})
+
+test.describe("hidden slides", () => {
+  test("a hidden slide isn't paged or counted", async ({ page, open }) => {
+    await open("carousel")
+    const slide = (index: number) =>
+      slideLink(page, index).locator("xpath=ancestor::*[@role='group'][1]")
+    await slide(1).evaluate((el) => el.setAttribute("hidden", ""))
+    await expect(slide(2)).toHaveAttribute("aria-label", "2 of 4")
+    await expect(slide(4)).toHaveAttribute("aria-label", "4 of 4")
+    await nextButton(page).click()
+    await expect(slideLink(page, 2)).toBeInViewport({ ratio: 1 })
+    await expect(slide(1)).not.toHaveAttribute("data-active")
+    await expect(slide(2)).toHaveAttribute("data-active")
+  })
+
+  test("a slide hidden while it loops shows again in its own place", async ({
+    page,
+    open,
+  }) => {
+    await open("carousel", { loop: "" })
+    const slide = (index: number) =>
+      slideLink(page, index).locator("xpath=ancestor::*[@role='group'][1]")
+    await previousButton(page).click()
+    await expectShown(page, 4)
+    await expect(slide(1)).toHaveCSS("order", /[1-9]/)
+    await slide(1).evaluate((el) => el.setAttribute("hidden", ""))
+    await expect(slide(1)).toHaveCSS("order", "0")
   })
 })

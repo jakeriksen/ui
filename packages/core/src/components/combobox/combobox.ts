@@ -44,10 +44,18 @@ import type {
 } from "../../foundation/kernel/primitive-types"
 import {
   comboboxSlots,
+  type comboboxArrow,
   type comboboxChips,
+  type comboboxClear,
   type comboboxCreate,
+  type comboboxEmpty,
   type comboboxItemIcons,
+  type comboboxItemIndicator,
+  type comboboxItemText,
   type comboboxSelectAll,
+  type comboboxStatus,
+  type comboboxTrigger,
+  type comboboxValue,
 } from "./combobox-parts"
 import {
   comboboxApi,
@@ -302,8 +310,11 @@ type ComboboxEitherOptions<T, Multiple> = {
   ) => void
 } & (boolean extends Multiple ? unknown : never)
 
-/** The options of a combobox that don't depend on `multiple`. */
-type ComboboxSharedOptions<T> = PortalProps & {
+/**
+ * The options of a combobox that don't depend on `multiple`.
+ * @stable
+ */
+type ComboboxSharedOptions<T = string> = PortalProps & {
   /** The input's text, which filters the list. Pass it to control it. Choosing an item sets it to the item's label, or empties it with `multiple`. */
   query?: string
   /** The input's text at first, when uncontrolled. Defaults to the selected item's label. */
@@ -762,6 +773,14 @@ interface ComboboxPrimitive extends WithGeneric<
     | typeof comboboxItemIcons
     | typeof comboboxCreate
     | typeof comboboxChips
+    | typeof comboboxTrigger
+    | typeof comboboxItemText
+    | typeof comboboxItemIndicator
+    | typeof comboboxEmpty
+    | typeof comboboxStatus
+    | typeof comboboxClear
+    | typeof comboboxValue
+    | typeof comboboxArrow
   >,
   ComboboxGeneric
 > {}
@@ -807,6 +826,7 @@ export {
   type ComboboxPrimitive,
   type ComboboxQueryChangeReason,
   type ComboboxSelectAllState,
+  type ComboboxSharedOptions,
   type ComboboxStatusState,
   type ComboboxTriggerState,
   type ComboboxValue,

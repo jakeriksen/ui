@@ -220,6 +220,57 @@ describe("datePicker", () => {
     expect(picker.instance.get().value).toBe("2026-10-23")
   })
 
+  test("a date it holds that people can't pick is invalid and blocks its form", async () => {
+    for (const rules of [
+      { min: "2026-10-20" },
+      { max: "2026-10-10" },
+      { unavailable: ["2026-10-16"] },
+    ]) {
+      const picker = mount({
+        name: "due",
+        defaultValue: "2026-10-16",
+        ...rules,
+      })
+      await tick()
+      expect(picker.input().getAttribute("aria-invalid")).toBe("true")
+      expect(picker.get("root").hasAttribute("data-invalid")).toBe(true)
+      expect(picker.form.checkValidity()).toBe(false)
+      document.body.replaceChildren()
+    }
+
+    const picker = mount({ name: "due", defaultValue: "2026-10-16" })
+    await tick()
+    expect(picker.form.checkValidity()).toBe(true)
+    picker.instance.setOptions({
+      id: "d",
+      today: "2026-10-16",
+      name: "due",
+      min: "2026-10-20",
+    })
+    await tick()
+    expect(picker.input().hasAttribute("data-invalid")).toBe(true)
+    expect(picker.form.checkValidity()).toBe(false)
+    await picker.type("10/21/2026")
+    expect(picker.input().hasAttribute("data-invalid")).toBe(false)
+    expect(picker.form.checkValidity()).toBe(true)
+  })
+
+  test("a range marks the end it holds that people can't pick", async () => {
+    const picker = mount({
+      mode: "range",
+      defaultValue: ["2026-10-14", "2026-10-20"],
+      max: "2026-10-18",
+      defaultOpen: true,
+    })
+    await tick()
+    expect(picker.input().hasAttribute("data-invalid")).toBe(false)
+    expect(picker.input(true).hasAttribute("data-invalid")).toBe(true)
+    expect(picker.form.checkValidity()).toBe(false)
+    picker.day("2026-10-12").click()
+    await tick()
+    expect(picker.form.checkValidity()).toBe(false)
+  })
+
   test("a new value from elsewhere replaces text being typed", async () => {
     const controller = createDatePickerController()
     const picker = mount({ controller })
@@ -379,6 +430,23 @@ describe("datePicker", () => {
     await tick()
     expect(picker.instance.get().open).toBe(false)
   })
+
+  test.each([
+    ["min", { min: "2027-03-15" }, "2027-03"],
+    ["max", { max: "2026-07-20" }, "2026-07"],
+  ] as const)(
+    "with nothing selected, an open after %s moves shows today's month within the bounds",
+    (_, bounds, month) => {
+      const picker = mount()
+      picker.instance.setOptions({ id: "d", today: "2026-10-16", ...bounds })
+      picker.instance.api.setOpen(true)
+      expect(picker.instance.get().month).toBe(month)
+      picker.instance.api.setOpen(false)
+      picker.instance.setOptions({ id: "d", today: "2026-10-16" })
+      picker.instance.api.setOpen(true)
+      expect(picker.instance.get().month).toBe("2026-10")
+    }
+  )
 
   test("Alt+ArrowDown in the input opens the popup, and Enter commits", async () => {
     const picker = mount()

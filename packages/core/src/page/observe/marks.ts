@@ -6,7 +6,10 @@
 // difference: the marks change no behavior, style or ARIA, and only the
 // bridge reads them.
 import { checkMarks as warnMarks } from "#dev"
-import { composedClosest } from "../../foundation/platform/platform"
+import {
+  composedClosest,
+  composedContains,
+} from "../../foundation/platform/platform"
 import {
   accessibleName,
   apart,
@@ -99,8 +102,15 @@ function nameOf(el: Element) {
     [...source.querySelectorAll("[aria-labelledby]")].flatMap(namersOf)
   )
   const read = [...sources, ...within]
-  const marked = (source: Element) =>
-    source !== el && source.hasAttribute("data-agent-secret")
+  // A source inside a secret region the element isn't in is secret too, like a heading it points to.
+  const marked = (source: Element) => {
+    const region = composedClosest(source, "[data-agent-secret]")
+    return (
+      source !== el &&
+      !!region &&
+      (region === source || !composedContains(region, el))
+    )
+  }
   if (
     !isOffLimits(read) &&
     !isSecret(legend) &&

@@ -4,7 +4,7 @@ A search field over an always-open list of commands. Renders a `div` around them
 @stable
 -->
 <script lang="ts">
-  import type { ChangeDetails } from "@ui-sdk/core"
+  import type { ChangeDetails, TextChangeDetails } from "@ui-sdk/core"
   import type { AsyncOptionsStatus } from "@ui-sdk/core/async-options"
   import {
     command as commandPrimitive,
@@ -18,6 +18,7 @@ A search field over an always-open list of commands. Renders a `div` around them
     type ListAnnouncement,
     type SearchFilter,
   } from "@ui-sdk/core/command"
+  import { sameShape } from "../bindable.svelte"
   import Part from "../part.svelte"
   import { provideInstance } from "../instance"
   import { useOwnPart } from "../own-part.svelte"
@@ -30,7 +31,7 @@ A search field over an always-open list of commands. Renders a `div` around them
   import { OwnListKey } from "./context"
   import CommandList from "./command-list.svelte"
 
-  type QueryDetails = ChangeDetails<CommandQueryChangeReason>
+  type QueryDetails = TextChangeDetails<CommandQueryChangeReason>
   type PagesDetails = ChangeDetails<CommandPagesChangeReason>
 
   let {
@@ -135,21 +136,24 @@ A search field over an always-open list of commands. Renders a `div` around them
       next: string | null,
       details: CommandValueChangeDetails
     ) => {
-      // The callback runs first, so canceling there also keeps a bound `value` as it was.
+      // The callback runs first, so a cancel there keeps `value`, and a value the parent sets there wins.
+      const before = value
       onValueChange?.(next, details)
-      if (!details.canceled) {
+      if (!details.canceled && sameShape(value, before)) {
         value = next
       }
     },
     onQueryChange: (next: string, details: QueryDetails) => {
+      const before = query
       onQueryChange?.(next, details)
-      if (!details.canceled) {
+      if (!details.canceled && sameShape(query, before)) {
         query = next
       }
     },
     onPagesChange: (next: string[], details: PagesDetails) => {
+      const before = pages
       onPagesChange?.(next, details)
-      if (!details.canceled) {
+      if (!details.canceled && sameShape(pages, before)) {
         pages = next
       }
     },

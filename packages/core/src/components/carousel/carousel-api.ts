@@ -9,6 +9,7 @@ import { checkName } from "#name-check"
 import { clamp } from "../../foundation/number/steps"
 import { createAutoplay } from "./carousel-autoplay"
 import {
+  clearSlideOrder,
   clearSnapAreas,
   labelSlide,
   readCarouselLayout,
@@ -170,8 +171,15 @@ function carouselApiBody(
     vertical: store.get().orientation === "vertical",
     rtl: isRtl,
   })
+  // A hidden slide has no box, so it isn't paged or counted. A hidden
+  // carousel keeps every slide until it shows.
+  function shownSlides(slides = elements(context, "item")) {
+    return element("viewport")?.getClientRects().length
+      ? slides.filter(({ el }) => el.getClientRects().length > 0)
+      : slides
+  }
   const loop = createCarouselLoop({
-    slides: () => elements(context, "item"),
+    slides: shownSlides,
     motion: () => motion,
     pages: () => layout,
     visual: () => visual,
@@ -300,14 +308,17 @@ function carouselApiBody(
   function measure() {
     measureQueued = false
     const viewport = element("viewport")
-    const slides = elements(context, "item")
     if (!viewport || !viewport.isConnected || store.get().disabled) {
       return
     }
     // Slides that bound before they were in the page, as Vue binds them, get watched now.
-    for (const { el } of slides) {
+    const all = elements(context, "item")
+    for (const { el } of all) {
       resizeObserver?.observe(el)
     }
+    const slides = shownSlides(all)
+    // A hidden slide leaves the loop's order, so it shows again in its own place.
+    clearSlideOrder(all.filter((slide) => !slides.includes(slide)))
     items = slides.map(({ el }) => el)
     readDirection()
     // A loop rotates the slides, unless they don't lay out by CSS order, and
@@ -329,7 +340,10 @@ function carouselApiBody(
       clearSnapAreas(slides, store.get().align)
       snapAreas = false
     }
+    // Unrotated, a centered first page can't reach its place, and a rotation
+    // keeps the slides where they are, so the page lines up only now.
     loop.recenter()
+    followPage({ animate: false })
   }
 
   // Works out the pages from a measured layout, and keeps the current page in view.
@@ -807,6 +821,7 @@ function carouselApiBody(
     next: (options?: CarouselPageOptions) => step(1, options),
     canNext: () => canStep(1),
     canPrevious: () => canStep(-1),
+    subscribe: store.subscribe,
     getProgress: progress,
     previous: (options?: CarouselPageOptions) => step(-1, options),
     isPlaying: () => store.get().playing,

@@ -1,4 +1,8 @@
-import type { ChangeDetails, TextChangeDetails } from "@ui-sdk/core"
+import type {
+  ActionDetails,
+  ChangeDetails,
+  TextChangeDetails,
+} from "@ui-sdk/core"
 import type { AsyncOptionsStatus } from "@ui-sdk/core/async-options"
 import {
   command as commandPrimitive,
@@ -168,12 +172,11 @@ const Command = withElement(
           const children = slots.default?.({ state }) ?? []
           // A data command renders its list, unless the app placed a CommandList:
           // in the markup, or inside a component of its own.
-          // Only a data one asks, so a composed one never renders again when its content mounts.
-          const own =
-            !props.items || placed() || hasChild(children, CommandList)
           return [
             children,
-            props.items && !own && h(NotPlaced, () => h(CommandList)),
+            props.items &&
+              !hasChild(children, CommandList) &&
+              h(NotPlaced, { placed }, () => h(CommandList)),
           ]
         },
       })
@@ -232,7 +235,9 @@ const CommandItem = withElement(
       page: String,
       index: Number,
       // A function prop beside the emit, so a returned Promise marks the command pending.
-      onSelect: Function as PropType<(event: Event) => unknown>,
+      onSelect: Function as PropType<
+        (event: Event, details: ActionDetails) => unknown
+      >,
     },
     slots: Object as PartSlots<typeof commandPrimitive, "item">,
     setup(props) {

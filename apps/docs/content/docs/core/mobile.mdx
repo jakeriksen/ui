@@ -87,7 +87,7 @@ The element's bottom edge meets the keyboard, so for room between them, bind a w
 
 ## The Right Keyboard
 
-A phone picks its keyboard from the field: `inputmode` chooses the keys, like a number pad for a code, and `enterkeyhint` chooses the Return key, like "next" or "send", which iOS 26 draws as a glyph. [`inputHints`](/docs/core/behaviors/focus#input-hints) in Focus and Keys fills them in for a kind of field, along with autofill and corrections.
+A phone picks its keyboard from the field: `inputmode` chooses the keys, like a number pad for a code, and `enterkeyhint` chooses the Return key, like "next" or "send", which iOS 26 draws as a glyph. [`inputHints`](/docs/core/behaviors/input-hints) in Focus and Keys fills them in for a kind of field, along with autofill and corrections.
 
 ## Touch and Mouse
 
@@ -212,3 +212,4 @@ Safari and Firefox don't send the header, so `pointerKindOf` returns nothing the
 | `bindAvoidKeyboard(el)`          | Keep an element above the on-screen keyboard.                                      |
 | `createPointerKind({ initial })` | Tell a finger from a mouse, and whether anything can hover.                        |
 | `pointerKindOf(header)`          | Guess the pointer on the server from `Sec-CH-UA-Mobile`.                           |
+| `matchesSheet()`                 | Tell whether `presentation="auto"` shows a sheet now.                              |

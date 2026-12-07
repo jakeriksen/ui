@@ -22,15 +22,36 @@ import { drawer } from "@ui-sdk/core/drawer"
 import { popover } from "@ui-sdk/core/popover"
 import { select } from "@ui-sdk/core/select"
 import {
+  comboboxArrow,
   comboboxChips,
+  comboboxClear,
   comboboxCreate,
+  comboboxEmpty,
   comboboxItemIcons,
+  comboboxItemIndicator,
+  comboboxItemText,
   comboboxSelectAll,
+  comboboxStatus,
+  comboboxTrigger,
+  comboboxValue,
+  menuArrow,
   menuCheckable,
   menuContextTrigger,
   menuItemIcons,
+  selectArrow,
+  selectClear,
+  selectEmpty,
   selectItemIcons,
+  selectItemIndicator,
+  selectItemText,
+  selectSearch,
   selectSelectAll,
+  selectStatus,
+  tabsIndicator,
+  tabsItemIcons,
+  toastProgress,
+  tooltipArrow,
+  tooltipShortcut,
 } from "@ui-sdk/core/renderer"
 import {
   attrs as partAttrs,
@@ -137,7 +158,12 @@ function withFeatures<T extends Pick<PrimitiveInstance, "use">>(
   return instance
 }
 
-const menuFeatures = [menuCheckable, menuContextTrigger, menuItemIcons]
+const menuFeatures = [
+  menuArrow,
+  menuCheckable,
+  menuContextTrigger,
+  menuItemIcons,
+]
 
 // A slider with its first thumb grabbed, for data-dragging.
 function dragging(instance: ReturnType<typeof slider>) {
@@ -265,6 +291,7 @@ const components: Record<
       separator: [{}],
       shortcut: [{}],
       "item-icon": [{ id: "i", mirror: true }],
+      arrow: [{}],
     },
     interactive: [
       { file: "motion/presence.ts", slot: "content" },
@@ -277,8 +304,16 @@ const components: Record<
       item: ["data-has-icon"],
       content: ["data-has-icons"],
       "context-trigger": ["data-open"],
+      arrow: arrowAttributes,
     },
     descriptions: {
+      "data-arrow-clamped": {
+        text: "Present on the arrow when it stops short of the middle of the trigger, held back by `arrowPadding`.",
+      },
+      "arrow:data-open": { text: "Present while the menu is open." },
+      "arrow:data-closed": {
+        text: "Present while the menu is closed, including while it animates out.",
+      },
       "data-mirror": {
         text: "Present on an icon that flips in right-to-left text, with `mirror`.",
       },
@@ -366,7 +401,17 @@ const components: Record<
           status: "loading",
         }),
       ].map((instance) =>
-        withFeatures(instance, [selectItemIcons, selectSelectAll])
+        withFeatures(instance, [
+          selectArrow,
+          selectClear,
+          selectEmpty,
+          selectItemIcons,
+          selectItemIndicator,
+          selectItemText,
+          selectSearch,
+          selectSelectAll,
+          selectStatus,
+        ])
       ),
     samples: {
       label: [{}],
@@ -502,10 +547,18 @@ const components: Record<
         combobox({ id: "docs-multiple", multiple: true, defaultValue: ["a"] }),
       ].map((instance) =>
         withFeatures(instance, [
+          comboboxArrow,
           comboboxChips,
+          comboboxClear,
           comboboxCreate,
+          comboboxEmpty,
           comboboxItemIcons,
+          comboboxItemIndicator,
+          comboboxItemText,
           comboboxSelectAll,
+          comboboxStatus,
+          comboboxTrigger,
+          comboboxValue,
         ])
       ),
     samples: {
@@ -806,10 +859,17 @@ const components: Record<
     },
   },
   tabs: {
-    instances: () => [
-      tabs({ id: "docs", defaultValue: "a" }),
-      tabs({ id: "docs-vertical", defaultValue: "a", orientation: "vertical" }),
-    ],
+    instances: () =>
+      [
+        tabs({ id: "docs", defaultValue: "a" }),
+        tabs({
+          id: "docs-vertical",
+          defaultValue: "a",
+          orientation: "vertical",
+        }),
+      ].map((instance) =>
+        withFeatures(instance, [tabsIndicator, tabsItemIcons])
+      ),
     samples: {
       root: [{}],
       list: [{}],
@@ -2504,6 +2564,7 @@ const components: Record<
     samples: {
       trigger: [{}, { disabled: true }],
       backdrop: [{}],
+      viewport: [{ placed: true }],
       content: [{}],
       title: [{}],
       description: [{}],
@@ -2521,6 +2582,9 @@ const components: Record<
         text: "How the dialog presents this time it's open.",
         values: ["dialog", "sheet"],
       },
+      "data-viewport": {
+        text: "Present on the content while it sits in a viewport.",
+      },
     },
   },
   toast: {
@@ -2535,7 +2599,10 @@ const components: Record<
           action: { label: "Undo", onAction: () => new Promise(() => {}) },
         })
         toaster.error("Failed", { id: "b", duration: Infinity })
-        const region = toastRegion({ id: "docs", toaster, expanded })
+        const region = withFeatures(
+          toastRegion({ id: "docs", toaster, expanded }),
+          [toastProgress]
+        )
         region.api.internal.connect()()
         press(region.part("action", { id: "pending", toast: "a" }))?.()
         return region
@@ -2547,6 +2614,7 @@ const components: Record<
       description: [{ id: "a" }],
       action: [{ id: "pending", toast: "a" }],
       close: [{ id: "close", toast: "a" }],
+      progress: [{ id: "a" }],
     },
     interactive: [
       { file: "toast/toast.ts", slot: "root" },
@@ -2557,6 +2625,7 @@ const components: Record<
       region: { react: "ToastRegion", web: "<ui-toast-region>" },
       root: { react: "Toast", web: "<ui-toast>" },
     },
+    extra: { root: ["data-paused"], progress: ["data-paused"] },
     descriptions: {
       "data-side": {
         text: "The edge of the viewport the region sits on.",
@@ -2575,6 +2644,12 @@ const components: Record<
       },
       "data-front": {
         text: "Present on the newest toast, in front of a collapsed stack. A closing toast keeps it while it animates out.",
+      },
+      "data-paused": {
+        text: "Present on a toast while its timer is paused: the pointer or focus is in the region, the page or its window is away, it's being swiped, or one of its actions is pending. Pause a progress animation with it.",
+      },
+      "progress:data-paused": {
+        text: "Present while the toast's timer is paused, and while the toast closes.",
       },
       "data-swiping": { text: "Present while the toast is being swiped." },
       "data-swipe-direction": {
@@ -2751,7 +2826,12 @@ const components: Record<
   },
   tooltip: {
     instances: () =>
-      [false, true].map((open) => tooltip({ id: "docs", defaultOpen: open })),
+      [false, true].map((open) =>
+        withFeatures(tooltip({ id: "docs", defaultOpen: open }), [
+          tooltipArrow,
+          tooltipShortcut,
+        ])
+      ),
     samples: {
       trigger: [{}],
       content: [{}],

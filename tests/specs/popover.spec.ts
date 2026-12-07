@@ -6,6 +6,8 @@ import {
   lastAction,
   opacityOf,
   recordDialogNamesAtFocus,
+  recordShownOutOfTopLayer,
+  shownOutOfTopLayer,
   slowTransitions,
   test,
   transitionedIn,
@@ -14,6 +16,9 @@ import {
   addScroller,
   addShadowButton,
   composingEscape,
+  emulateAndroidBack,
+  openCloseWatchers,
+  pressBack,
 } from "../fixtures/popup"
 
 // The trigger is a button that opens a dialog, following the WAI-ARIA dialog
@@ -432,6 +437,58 @@ test.describe("not dismissible", { tag: "@enhancement" }, () => {
   })
 })
 
+test.describe("Android's back gesture", { tag: "@enhancement" }, () => {
+  test.beforeEach(async ({ browserName, page }) => {
+    test.skip(browserName !== "chromium", "CloseWatcher is in Chromium only.")
+    await emulateAndroidBack(page)
+  })
+
+  test("Back closes the popover and returns focus to the trigger", async ({
+    page,
+    open,
+  }) => {
+    await open("popover")
+    await openWithKeyboard(page)
+    await pressBack(page)
+    await expect(dialog(page)).toBeHidden()
+    await expect(trigger(page)).toBeFocused()
+  })
+
+  test("a popover closed another way leaves Back to the page", async ({
+    page,
+    open,
+  }) => {
+    await open("popover")
+    await openWithKeyboard(page)
+    expect(await openCloseWatchers(page)).toBe(1)
+    await page.keyboard.press("Escape")
+    await expect(dialog(page)).toBeHidden()
+    expect(await openCloseWatchers(page)).toBe(0)
+  })
+
+  for (const [cancelable, title] of [
+    [true, "with a user activation to spend, it keeps Back too"],
+    [false, "without one, the next Back goes to the page"],
+  ] as const) {
+    test(`Back reports an attempt and keeps a popover that isn't dismissible open; ${title}`, async ({
+      page,
+      open,
+    }) => {
+      await open("popover", { dismissible: "false" })
+      await trigger(page).click()
+      await expect(dialog(page)).toBeVisible()
+      await pressBack(page, { cancelable })
+      await expect(dialog(page)).toBeVisible()
+      expect(
+        await page.evaluate(
+          () => (window as unknown as { __popoverLog: string[] }).__popoverLog
+        )
+      ).toEqual(["attempt:back"])
+      expect(await openCloseWatchers(page)).toBe(cancelable ? 1 : 0)
+    })
+  }
+})
+
 test.describe("modal", () => {
   for (const modal of ["true", "trap-focus"]) {
     test(`with modal ${modal}, Tab stays inside the popover`, async ({
@@ -772,6 +829,32 @@ test.describe("nested popovers", () => {
   })
 })
 
+// Without a trigger, only where the nested popover renders in the app ties it
+// to its parent. The portal project renders the parent into a container too.
+for (const [name, options] of [
+  ["", {}],
+  [" in a container", { "nested-container": "" }],
+  [
+    " rendered by a component, in a container",
+    { "nested-container": "", "nested-panel": "" },
+  ],
+] as const) {
+  test(`using a nested popover without a trigger${name} keeps both open`, async ({
+    open,
+    page,
+  }) => {
+    await open("popover", { nested: "", "nested-untriggered": "", ...options })
+    await trigger(page).click()
+    await page.getByRole("button", { name: "More" }).click()
+    const nested = page.getByRole("dialog", { name: "More options" })
+    await expect(nested).toBeVisible()
+    await page.getByRole("button", { name: "Archive" }).click()
+    expect(await lastAction(page)).toBe("archive")
+    await expect(nested).toBeVisible()
+    await expect(dialog(page)).toBeVisible()
+  })
+}
+
 test.describe("a menu inside the popover", () => {
   const actions = (page: Page) => page.getByRole("button", { name: "Actions" })
   const menu = (page: Page) => page.getByRole("menu", { name: "Actions" })
@@ -872,6 +955,24 @@ test.describe("animation", () => {
       page.locator('[role="dialog"][data-ending-style]')
     ).toHaveCount(1)
     await expect(page.getByRole("dialog")).toHaveCount(0)
+  })
+
+  test("a class that sets display doesn't show the popup again as its exit animation ends", async ({
+    page,
+  }) => {
+    await page.addStyleTag({
+      content:
+        '@keyframes fade-out { to { opacity: 0 } } [data-slot="popover-content"], .popup { display: flex } :is([data-slot="popover-content"], .popup)[data-ending-style] { animation: fade-out 300ms }',
+    })
+    await recordShownOutOfTopLayer(page)
+    await trigger(page).click()
+    await expect(dialog(page)).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(
+      page.locator('[role="dialog"][data-ending-style]')
+    ).toHaveCount(1)
+    await expect(dialog(page)).toBeHidden()
+    expect(await shownOutOfTopLayer(page)).toEqual([])
   })
 
   test("exit keyframes keyed on data-closed play before the popup unmounts", async ({
@@ -1050,4 +1151,17 @@ test("inline content stays where it renders, and the page places it", async ({
   await page.keyboard.press("Escape")
   await expect(dialog(page)).toBeHidden()
   await expect(trigger(page)).toBeFocused()
+})
+
+test("a popover shown as a sheet renders no arrow, which would point at nothing", async ({
+  page,
+  open,
+}) => {
+  await open("popover", { presentation: "sheet" })
+  await trigger(page).click()
+  await expect(dialog(page)).toBeVisible()
+  await expect(dialog(page)).toHaveAttribute("data-presentation", "sheet")
+  await expect(
+    page.locator('.arrow, [data-slot="popover-arrow"]').first()
+  ).toBeHidden()
 })

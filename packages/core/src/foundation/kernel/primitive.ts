@@ -9,6 +9,7 @@ import {
   warn,
   warnMissing,
 } from "#dev"
+import { itemKey } from "./item-key"
 import { connectController } from "./controller"
 import { derives, withDerived } from "./derive"
 import { withSource, type ChangeSource } from "./details"
@@ -42,7 +43,14 @@ import type {
   SlotFactory,
   SlotProps,
 } from "./primitive-types"
-import { createStore, heldState, renders, sameValue, standFor } from "./store"
+import {
+  createStore,
+  heldState,
+  renders,
+  sameSlotState,
+  sameValue,
+  standFor,
+} from "./store"
 import { watchWhileKept } from "./watchers"
 
 /**
@@ -101,8 +109,10 @@ function definePrimitive<
     /**
      * State keys a user can control with `<key>`, `default<Key>` and
      * `on<Key>Change`. Development builds warn when one starts with both `<key>`
-     * and `default<Key>`, or was controlled and becomes undefined. Defaults
-     * to whichever of `open`, `value` and `checked` the state has.
+     * and `default<Key>`, or was controlled and becomes undefined. A primitive
+     * with a `form` option may take `value` or `checked` with its default,
+     * which a form reset returns to. Defaults to whichever of `open`, `value`
+     * and `checked` the state has.
      */
     controlled?: (keyof State & string)[]
     /**
@@ -143,6 +153,12 @@ function definePrimitive<
   } & OptionsSchema<Options>
 ) {
   const slots = definition.slots((slot) => slot)
+  // A part keyed by a list item's value takes its key from `api.internal.keyOf`.
+  const keyed = Object.values(slots).some((slot) =>
+    Object.values(
+      (slot as { props?: Record<string, PropSpec> }).props ?? {}
+    ).some((spec) => (typeof spec === "object" ? spec.kind : spec) === "key")
+  )
   const name = definition.name
   const label = definition.label ?? name
   const slotNames: Record<string, string> = {}
@@ -160,7 +176,8 @@ function definePrimitive<
     const base = definition.state(options)
     const initialSynced = definition.sync?.(options)
     const initial = initialSynced ? { ...base, ...initialSynced } : base
-    const store = createStore(initial, definition.live ?? noLive)
+    const live: readonly (keyof State)[] = definition.live ?? noLive
+    const store = createStore(initial, live)
     let destroys: (() => void)[] | undefined
     let optionsListeners:
       | Parameters<PrimitiveContext<Options, State, Slot>["onOptions"]>[0][]
@@ -173,8 +190,13 @@ function definePrimitive<
           (key) => key in store.get()
         )
       : noControlled
+    // A form reset returns a form control to its default, so the two come together.
+    const paired =
+      dev && definition.options && "form" in definition.options
+        ? controlled.filter((key) => key === "value" || key === "checked")
+        : noControlled
     if (dev) {
-      checkControlled(from!, controlled, options)
+      checkControlled(from!, controlled, options, paired)
     }
 
     const baseSlots = dev ? warnMissing(slots, from!) : slots
@@ -189,8 +211,13 @@ function definePrimitive<
       }
       used.add(feature)
       Object.assign(owner.slots, feature.slots)
-      wake()
-      feature.extend?.(api)
+      if (
+        feature.extend ||
+        Object.values(feature.slots).some((slot) => !slot.asleep)
+      ) {
+        wake()
+        feature.extend?.(api)
+      }
     }
 
     const owner: PartOwner = {
@@ -298,6 +325,12 @@ function definePrimitive<
     let api = undefined as unknown as Api
     function build() {
       api = definition.api(context)
+      if (keyed) {
+        const internal = ((
+          api as { internal?: { keyOf?: unknown } }
+        ).internal ??= {})
+        internal.keyOf ??= (value: unknown) => itemKey(value)
+      }
       owner.api = api
       connectController(context, api)
       if (dev) {
@@ -361,12 +394,16 @@ function definePrimitive<
       part,
       use,
       // The state `next` would make, or undefined when it makes none new, so
-      // a framework can render a controlled value before it commits it.
-      preview(next: Options & { id: string }) {
+      // a framework can render a controlled value before it commits it. For a
+      // render, live keys alone make none: parts hear them once it commits.
+      preview(next: Options & { id: string }, rendering = false) {
         const synced = syncFrom({ ...next, id }, store.get()) as
           Record<string, unknown> | undefined
         const current = store.get() as Record<string, unknown>
         for (const key in synced) {
+          if (rendering && live.includes(key as keyof State)) {
+            continue
+          }
           if (!sameValue(current[key], synced[key])) {
             return { ...current, ...synced } as State
           }
@@ -395,7 +432,7 @@ function definePrimitive<
         const shown = dev && following ? syncFrom(arriving, held) : undefined
         options = arriving
         if (dev) {
-          checkControlled(from!, controlled, options)
+          checkControlled(from!, controlled, options, paired)
         }
         // Options that need it awake, like a controller attached once React commits.
         if (owner.sleeping && !definition.asleep!(options)) {
@@ -410,6 +447,7 @@ function definePrimitive<
         }
         let source: ChangeSource | undefined
         handing = true
+        handingOver++
         try {
           if (optionsListeners) {
             for (const listener of optionsListeners) {
@@ -428,6 +466,7 @@ function definePrimitive<
           }
         } finally {
           handing = false
+          handingOver--
         }
       },
       // The state a new instance with `next` would start at. The web adapter
@@ -460,8 +499,10 @@ function definePrimitive<
           }
           const options = current()
           if (last?.options !== options || last.state !== state) {
+            const next = syncFrom({ ...options, id }, state)
+            synced =
+              last?.options === options ? keepLanded(state, synced, next) : next
             last = { options, state }
-            synced = syncFrom({ ...options, id }, state)
           }
           return synced
         }
@@ -558,6 +599,12 @@ function schemaOf(primitive: Primitive) {
   return schema
 }
 
+let handingOver = 0
+
+// Whether any instance's `setOptions` is running, so a change it sets off
+// can wait for the parts' props the same render delivers after it.
+const isHandingOver = () => handingOver > 0
+
 /**
  * A number that changes with every change to an instance's state that can
  * change what renders, which a change to live keys alone never is, so a
@@ -565,4 +612,31 @@ function schemaOf(primitive: Primitive) {
  */
 const renderVersion = (instance: PrimitiveInstance) => renders(instance)
 
-export { definePrimitive, renderVersion, schemaOf }
+// A `sync` that copies an object makes a new one on every read, which a
+// listener that reads it and writes would hear as a change, again and again.
+// A copy of what the last read delivered and state took keeps state's.
+function keepLanded<State>(
+  state: State,
+  delivered: Partial<State> | undefined,
+  next: Partial<State> | undefined
+) {
+  if (!delivered || !next) {
+    return next
+  }
+  let result = next
+  for (const key in next) {
+    if (
+      state[key] !== next[key] &&
+      state[key] === delivered[key] &&
+      sameSlotState(state[key], next[key])
+    ) {
+      if (result === next) {
+        result = { ...next }
+      }
+      result[key] = state[key]
+    }
+  }
+  return result
+}
+
+export { definePrimitive, isHandingOver, renderVersion, schemaOf }

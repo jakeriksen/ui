@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test } from "vitest"
 import { collapsible } from "../src/components/collapsible/collapsible"
+import { command } from "../src/components/command/command"
 import { meter } from "../src/components/meter/meter"
 import { progress } from "../src/components/progress/progress"
 import { timeline } from "../src/components/timeline/timeline"
@@ -112,4 +113,31 @@ test("a timeline item without a title points at none once it binds", async () =>
   mounts.push(view)
   await settled()
   expect(view.part("item", "a")!.hasAttribute("aria-labelledby")).toBe(false)
+})
+
+const commandMarkup = (list: boolean) =>
+  `<root><input aria-label="Search commands">${list ? "<list></list>" : ""}</root>`
+
+test("a command's search field controls its list in the server's HTML", () => {
+  const html = checkServer(command, {}, commandMarkup(true))
+  const list = serverElement(html, '[data-slot="command-list"]')
+  expect(serverElement(html, "input").getAttribute("aria-controls")).toBe(
+    list.id
+  )
+})
+
+test("a command's search field controls its list once it binds", async () => {
+  const view = mount(command, {}, commandMarkup(true))
+  mounts.push(view)
+  await settled()
+  expect(view.part("input")!.getAttribute("aria-controls")).toBe(
+    view.part("list")!.id
+  )
+})
+
+test("a command without a list controls nothing once it binds", async () => {
+  const view = mount(command, {}, commandMarkup(false))
+  mounts.push(view)
+  await settled()
+  expect(view.part("input")!.hasAttribute("aria-controls")).toBe(false)
 })

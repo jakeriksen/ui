@@ -2,6 +2,7 @@
 import { dev, warn } from "#dev"
 import {
   activeLayers,
+  escapesLayerAbove,
   findLayer,
   inPersistentLayer,
   type Layer,
@@ -12,7 +13,7 @@ import {
   formatShortcut,
   hasCommandModifier,
   isApple,
-  matchesShortcut,
+  matchedShortcut,
 } from "../platform/platform"
 import { inPopupElement } from "../popups/popup-elements"
 import { isComposing, on } from "../kernel/events"
@@ -44,11 +45,12 @@ type ShortcutOptions = {
    */
   layer?: Element | (() => Element | null | undefined)
   /**
-   * Whether it runs while focus is in a text field. Shortcuts with Command, Control or Option
-   * always do. Other keys typed into a field are text, so they don't run unless this is set.
-   * @defaultValue false
+   * Whether it runs while focus is in a text field: `true` always, `false` never, like an undo
+   * that leaves a field's own undo alone, and `"modifier"` only when the keys hold Command,
+   * Control or Option, since other keys typed into a field are text.
+   * @defaultValue "modifier"
    */
-  allowInInput?: boolean
+  allowInInput?: boolean | "modifier"
   /**
    * Whether it runs again while the keys are held down, like `j` moving through a list.
    * @defaultValue false, so it runs once per press
@@ -78,7 +80,9 @@ type ShortcutInfo = {
 }
 
 /**
- * Keys like `"mod+k"`, or a function read on every key press, for keys that change. Nothing turns it off.
+ * Keys like `"mod+k"`, or a function read on every key press, for keys that change. Nothing turns
+ * it off. Several shortcuts for one action go in one string with a space between, like
+ * `"mod+shift+z mod+y"`; hints show the first.
  * @stable
  */
 type ShortcutKeys = string | (() => string | null | undefined)
@@ -90,23 +94,17 @@ type Entry = {
   id: number
 }
 
+// Each set's matching, for core's components, kept off the public `Shortcuts`.
+const claimants = new WeakMap<object, (event: KeyboardEvent) => boolean>()
+
 const keysOf = (entry: Entry) =>
   (typeof entry.keys === "function" ? entry.keys() : entry.keys) || undefined
 
-// Escape closes the topmost layer first, like an open tooltip, even when the
-// layers started listening after the shortcuts did.
-function escapesLayerAbove(order: number) {
-  const top = activeLayers()
-    .filter((layer) => (layer.el?.ownerDocument ?? document) === document)
-    .at(-1)
-  return (
-    !!top?.onEscape && top.takesEscape?.() !== false && (top.order ?? 0) > order
-  )
-}
-
 // The same keys on every platform, to tell conflicting registrations apart.
 function normalize(keys: string) {
-  return ariaKeyshortcuts(keys, true).split("+").sort().join("+")
+  return ariaKeyshortcuts(keys, true)
+    .split(" ")
+    .map((one) => one.split("+").sort().join("+"))
 }
 
 /**
@@ -143,9 +141,9 @@ function createShortcuts() {
     return isShortcutAllowed(order, blocking) ? order : null
   }
 
-  function onKeydown(event: KeyboardEvent) {
+  function shortcutFor(event: KeyboardEvent) {
     if (event.defaultPrevented || isComposing(event)) {
-      return
+      return undefined
     }
     // Read only once some keys match, so typing that matches nothing allocates nothing.
     let context: { typing: boolean; blocking: number | undefined } | undefined
@@ -153,17 +151,18 @@ function createShortcuts() {
     const apple = isApple()
     for (const entry of entries) {
       const keys = keysOf(entry)
-      if (!keys || !matchesShortcut(event, keys, apple)) {
+      const matched = keys && matchedShortcut(event, keys, apple)
+      if (!matched) {
         continue
       }
       context ??= {
         typing: isTypingIn(event.composedPath()[0]),
         blocking: topBlocking(),
       }
+      const allow = entry.options.allowInInput ?? "modifier"
       if (
         context.typing &&
-        !entry.options.allowInInput &&
-        !hasCommandModifier(keys)
+        !(allow === "modifier" ? hasCommandModifier(matched) : allow)
       ) {
         continue
       }
@@ -180,15 +179,24 @@ function createShortcuts() {
         best = { entry, order }
       }
     }
+    // Escape closes the topmost layer first, like an open tooltip, even when
+    // the layers started listening after the shortcuts did.
     if (
       !best ||
       (event.repeat && !best.entry.options.repeat) ||
       (event.key === "Escape" && escapesLayerAbove(best.order))
     ) {
-      return
+      return undefined
     }
-    event.preventDefault()
-    best.entry.handler(event)
+    return best.entry
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    const entry = shortcutFor(event)
+    if (entry) {
+      event.preventDefault()
+      entry.handler(event)
+    }
   }
 
   function listen() {
@@ -198,7 +206,7 @@ function createShortcuts() {
     off = on(document, "keydown", onKeydown)
   }
 
-  return {
+  const shortcuts = {
     /**
      * Registers a shortcut, like `register("mod+k", openSearch)`. Keys are
      * `+`-separated: `mod` is Command on Apple platforms and Control elsewhere.
@@ -209,21 +217,21 @@ function createShortcuts() {
       handler: ShortcutHandler,
       options: ShortcutOptions = {}
     ) {
-      const key = typeof keys === "string" ? normalize(keys) : undefined
       // Development builds only, so production skips the scan.
-      const clash =
-        dev &&
-        key !== undefined &&
-        !options.when &&
-        entries.some(
-          (entry) =>
-            typeof entry.keys === "string" &&
-            normalize(entry.keys) === key &&
-            entry.options.scope === options.scope &&
-            entry.options.layer === options.layer &&
-            !entry.options.when
-        )
-      if (clash) {
+      const taken =
+        dev && typeof keys === "string" && !options.when
+          ? normalize(keys).find((key) =>
+              entries.some(
+                (entry) =>
+                  typeof entry.keys === "string" &&
+                  normalize(entry.keys).includes(key) &&
+                  entry.options.scope === options.scope &&
+                  entry.options.layer === options.layer &&
+                  !entry.options.when
+              )
+            )
+          : undefined
+      if (dev && taken) {
         warn(
           `The shortcut "${keys}" is registered twice in the same scope. The newest one wins.`
         )
@@ -276,10 +284,16 @@ function createShortcuts() {
       off = undefined
     },
   }
+  claimants.set(shortcuts, (event) => !!shortcutFor(event))
+  return shortcuts
 }
+
+const runsShortcut = (shortcuts: object, event: KeyboardEvent) =>
+  claimants.get(shortcuts)?.(event) ?? false
 
 export {
   createShortcuts,
+  runsShortcut,
   type ShortcutHandler,
   type ShortcutInfo,
   type ShortcutKeys,

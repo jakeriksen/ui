@@ -12,6 +12,8 @@ import type {
   DialogShortcutState,
   DialogTriggerProps,
   DialogTriggerState,
+  DialogViewportProps,
+  DialogViewportState,
 } from "@ui-sdk/core/dialog"
 import * as React from "react"
 import {
@@ -72,6 +74,8 @@ function dialogParts(
   })
   // Where the popup renders. Set on the root or the content.
   const ContainerContext = React.createContext<PopupContainer>(undefined)
+  // The dialog of the viewport the app placed, whose content renders inside as it is.
+  const ViewportContext = React.createContext<unknown>(null)
 
   function Root({
     children,
@@ -138,6 +142,27 @@ function dialogParts(
     return element && renderPopup(element, target)
   }
 
+  function Viewport({
+    keepMounted,
+    ...props
+  }: PartProps<"div", DialogViewportState> & DialogViewportProps) {
+    const handle = useHandle(primitive)
+    const target = usePopupContainer(React.useContext(ContainerContext))
+    const element = usePart(
+      handle,
+      "viewport",
+      { placed: true, keepMounted },
+      props
+    )
+    return (
+      element && (
+        <ViewportContext.Provider value={handle}>
+          {renderPopup(element, target)}
+        </ViewportContext.Provider>
+      )
+    )
+  }
+
   function Content<Payload = unknown>({
     initialFocus,
     finalFocus,
@@ -151,32 +176,43 @@ function dialogParts(
     const target = usePopupContainer(
       useOwnContainer(container, ContainerContext)
     )
+    const placed = React.useContext(ViewportContext) === handle
     // The payload's type is the app's, from `Payload`; the part hands its state on as it is.
     const partProps = {
       ...props,
-      render: viewport ? viewport(handle, render) : render,
+      render: viewport && !placed ? viewport(handle, render) : render,
     } as ContentPartProps
     const element = usePart(
       handle,
       "content",
-      { initialFocus, finalFocus, keepMounted, inline },
+      {
+        initialFocus,
+        finalFocus,
+        keepMounted,
+        inline,
+        // Core warns that it does nothing in a viewport.
+        container: placed ? container : undefined,
+      },
       partProps
     )
-    return element && (inline ? element : renderPopup(element, target))
+    return (
+      element && (inline || placed ? element : renderPopup(element, target))
+    )
   }
 
-  function Shortcut(props: ShortcutPartProps) {
-    const trigger = React.useContext(TriggerContext)
-    if (useNearest(primitive)) {
-      return <ShortcutPart inherited={trigger?.shortcut} {...props} />
-    }
-    // Inside a trigger whose dialog hasn't mounted yet, there's no shortcut to show.
-    if (trigger) {
-      return null
-    }
-    throw new Error(`${name} parts must be used inside <${name}>.`)
+  return {
+    Root,
+    Trigger,
+    Backdrop,
+    Viewport,
+    Content,
+    Title: parts.Title,
+    Description: parts.Description,
+    Close: parts.Close,
   }
+}
 
+function dialogShortcut(primitive: typeof dialogPrimitive, name: string) {
   function ShortcutPart({
     inherited,
     shortcut,
@@ -192,15 +228,16 @@ function dialogParts(
     )
   }
 
-  return {
-    Root,
-    Trigger,
-    Backdrop,
-    Content,
-    Title: parts.Title,
-    Description: parts.Description,
-    Close: parts.Close,
-    Shortcut,
+  return function Shortcut(props: ShortcutPartProps) {
+    const trigger = React.useContext(TriggerContext)
+    if (useNearest(primitive)) {
+      return <ShortcutPart inherited={trigger?.shortcut} {...props} />
+    }
+    // Inside a trigger whose dialog hasn't mounted yet, there's no shortcut to show.
+    if (trigger) {
+      return null
+    }
+    throw new Error(`${name} parts must be used inside <${name}>.`)
   }
 }
 
@@ -208,6 +245,7 @@ export {
   type ClosePartProps,
   type ContentPartProps,
   dialogParts,
+  dialogShortcut,
   type ShortcutPartProps,
   type TriggerPartProps,
 }

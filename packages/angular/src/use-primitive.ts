@@ -2,6 +2,8 @@ import {
   afterRenderEffect,
   APP_ID,
   ApplicationRef,
+  ChangeDetectionStrategy,
+  Component,
   computed,
   DestroyRef,
   effect,
@@ -15,6 +17,7 @@ import {
   signal,
   TemplateRef,
   untracked,
+  viewChild,
   ViewContainerRef,
   type EmbeddedViewRef,
   type Signal,
@@ -37,6 +40,7 @@ import {
   portalTarget,
   present as isPresent,
   releaseAttrs,
+  renderedAt,
   sameSlotState,
   selectedKeys,
   subscribe,
@@ -282,6 +286,59 @@ function release(instance: object, slot: string, holder: string) {
   }
 }
 
+// How readily each part on an element gives its `data-slot` to another, like
+// a toolbar button on a menu trigger. The element keeps the slot of the part
+// that yields least, as the part React's `render` names keeps it.
+const slotRanks = new WeakMap<Node, number[]>()
+
+const outranked = (host: Node, rank: number) =>
+  rank > Math.min(...(slotRanks.get(host) ?? [rank]))
+
+const withoutSlot = (attrs: Attrs) => {
+  const rest = { ...attrs }
+  delete rest["data-slot"]
+  return rest
+}
+
+// What the part that outranks the rest on an element last wrote. Where both
+// write an attribute, the element shows its value, as React's `render` gives
+// the part it names.
+const leading = new WeakMap<Node, Attrs>()
+
+const yielding = (host: Node, attrs: Attrs) => {
+  const lead = leading.get(host)
+  const rest = withoutSlot(attrs)
+  for (const name in rest) {
+    if (
+      name !== "tabindex" &&
+      lead?.[name] !== undefined &&
+      rest[name] !== undefined
+    ) {
+      rest[name] = lead[name]
+    }
+  }
+  return rest
+}
+
+// A tab index goes to the leading part that roves, if any does, so a toolbar
+// button's tab stop wins over the `0` a menu trigger gives a non-native element.
+const rovingRanks = new WeakMap<Node, number[]>()
+const tabStops = new WeakMap<Node, string>()
+
+function tabStopOf(host: Node, rank: number, roving: boolean, attrs: Attrs) {
+  const tabindex = attrs["tabindex"]
+  const rovers = rovingRanks.get(host) ?? []
+  const keeps = rovers.length
+    ? roving && rank <= Math.min(...rovers)
+    : !outranked(host, rank)
+  if (keeps && tabindex !== undefined) {
+    tabStops.set(host, tabindex)
+  }
+  return keeps || tabindex === undefined
+    ? tabindex
+    : (tabStops.get(host) ?? tabindex)
+}
+
 const SAFE_URL = /^(?!javascript:)(?:[a-z\d+.-]+:|[^&:/?#]*(?:[/?#]|$))/i
 
 // Core writes an `href` itself, so it gets the check Angular gives an `[href]`
@@ -333,6 +390,17 @@ type PartOptions = {
   shared?: boolean
 }
 
+// A sheet's viewport around a `*` part's view. Angular renders it, so it's in
+// server HTML and hydration finds the view inside it.
+@Component({
+  selector: "div",
+  template: "<ng-container #slot />",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class Viewport {
+  readonly slot = viewChild.required("slot", { read: ViewContainerRef })
+}
+
 // What an element shows while the component it belongs to isn't on the page yet.
 type Plain = () => Attrs
 
@@ -344,10 +412,16 @@ function bindPart<P extends Primitive, S extends SlotName<P>>(
   props: () => PropsOf<P, S>,
   { joined, portal, viewport, header, shared }: PartOptions,
   plain?: Plain,
-  unsettled?: StateOf<P, S>
+  unsettled?: StateOf<P, S>,
+  rank = 0,
+  roving = false
 ) {
   const host =
     inject<ElementRef<HTMLElement | Comment>>(ElementRef).nativeElement
+  slotRanks.set(host, [...(slotRanks.get(host) ?? []), rank])
+  if (roving) {
+    rovingRanks.set(host, [...(rovingRanks.get(host) ?? []), rank])
+  }
   const template = inject(TemplateRef, { optional: true })
   if (!template && host.nodeType !== 1) {
     throw new Error(
@@ -444,6 +518,7 @@ function bindPart<P extends Primitive, S extends SlotName<P>>(
     | undefined
   let moved: { el: HTMLElement; home: Comment } | undefined
   let frame: HTMLElement | undefined
+  let shell: HTMLElement | undefined
   let top: HTMLElement | undefined
 
   // A sheet's header, where an input moves while its popup is one.
@@ -484,17 +559,18 @@ function bindPart<P extends Primitive, S extends SlotName<P>>(
 
   // Presented as a sheet, a popup sits in a full-screen element, which goes
   // where the popup would have: into its container, or in place.
-  const isFramed = () => {
+  const framing = () => {
     const wrapper = viewport?.()
-    return !!wrapper && isPresent(wrapper)
+    return wrapper && isPresent(wrapper) ? wrapper : undefined
   }
+  const isFramed = () => !!framing()
 
   const frameIn = (
     el: HTMLElement,
     target: Element | DocumentFragment | null
   ) => {
-    const wrapper = viewport?.()
-    if (!wrapper || !isPresent(wrapper)) {
+    const wrapper = framing()
+    if (!wrapper) {
       return undefined
     }
     frame ??= el.ownerDocument.createElement("div")
@@ -521,21 +597,23 @@ function bindPart<P extends Primitive, S extends SlotName<P>>(
   const move = (el: HTMLElement) => {
     const wanted = portal?.()
     const container = wanted === false ? null : portalTarget(wanted)
-    const target = frameIn(el, container) ?? container
+    const target = shell ? container : (frameIn(el, container) ?? container)
+    const moving = shell ?? el
     // A part binds again where it lands, as it does when another framework
     // renders it there: an input takes focus back in a sheet's header.
-    if (moved && (moved.el !== el || el.parentNode !== target)) {
+    if (moved && (moved.el !== moving || moving.parentNode !== target)) {
       unbind()
       goHome()
     }
-    if (!target || el.parentNode === target) {
+    if (!target || moving.parentNode === target) {
       return
     }
     unbind()
     const home = el.ownerDocument.createComment("")
-    el.before(home)
-    target.append(el)
-    moved = { el, home }
+    moving.before(home)
+    target.append(moving)
+    renderedAt(moving, () => home)
+    moved = { el: moving, home }
   }
 
   // Core writes the attributes and binds the element itself, so a state
@@ -550,7 +628,12 @@ function bindPart<P extends Primitive, S extends SlotName<P>>(
       unbind()
       goHome()
       if (plain) {
-        applyAttrs(el, untracked(plain), channel)
+        const attrs = untracked(plain)
+        applyAttrs(
+          el,
+          outranked(host, rank) ? withoutSlot(attrs) : attrs,
+          channel
+        )
       } else if (shown) {
         releaseAttrs(el, channel)
       }
@@ -559,12 +642,21 @@ function bindPart<P extends Primitive, S extends SlotName<P>>(
     }
     const present = isPresent(current)
     const other = joined && untracked(joined.part)
-    const attrs = checked(
+    const merged = checked(
       other
         ? joined.merge(partAttrs(current), partAttrs(other))
         : partAttrs(current),
       sanitizer
     )
+    const yields = outranked(host, rank)
+    const shared = (slotRanks.get(host)?.length ?? 0) > 1
+    if (!yields && shared) {
+      leading.set(host, merged)
+    }
+    const kept = yields ? yielding(host, merged) : merged
+    const attrs = shared
+      ? { ...kept, tabindex: tabStopOf(host, rank, roving, merged) }
+      : kept
     if (present) {
       if (
         attrs["hidden"] === undefined &&
@@ -575,9 +667,11 @@ function bindPart<P extends Primitive, S extends SlotName<P>>(
       applyAttrs(el, attrs, channel)
       // A bare `disabled` in the template stays on the element, where it
       // would take a part that's disabled but focusable out of the tab order.
+      // A part that's only blocked, like a Close, leaves the app's alone.
       if (
         attrs["aria-disabled"] === "true" &&
-        attrs["disabled"] === undefined
+        attrs["disabled"] === undefined &&
+        (partState(current) as { disabled?: boolean }).disabled === true
       ) {
         el.removeAttribute("disabled")
       }
@@ -591,6 +685,10 @@ function bindPart<P extends Primitive, S extends SlotName<P>>(
       }
     }
     shown = present
+    const wrapper = shell && untracked(framing)
+    if (shell && wrapper) {
+      applyAttrs(shell, partAttrs(wrapper), `${channel}:viewport`)
+    }
     // A part that left stays bound until Angular renders, as it does where a
     // framework unmounts it, so what replaces it mounts in the same pass.
     if (bound && !present && !rendering) {
@@ -650,18 +748,26 @@ function bindPart<P extends Primitive, S extends SlotName<P>>(
     const current = untracked(part)
     // With no component yet, the element renders plain.
     const present = current ? isPresent(current) : true
-    // A popup that turns into a sheet while it's bound, like a select's list
-    // on its first touch, renders again, so nothing of the popover stays on it.
-    if (present && view && bound && bound.framed !== isFramed()) {
+    // A popup that turns into a sheet, like a select's list on its first
+    // touch, renders again, so nothing of the popover stays on it.
+    if (present && view && !!shell !== isFramed()) {
       unbind()
       head(undefined)
       goHome()
       container.clear()
       view = undefined
+      shell = undefined
       shown = false
     }
     if (present && !view) {
-      view = container.createEmbeddedView(template, context)
+      const framed = isFramed()
+        ? container.createComponent(Viewport)
+        : undefined
+      shell = framed?.location.nativeElement
+      view = (framed?.instance.slot() ?? container).createEmbeddedView(
+        template,
+        context
+      )
       fresh = true
       const root = view.rootNodes.find(
         (node: Node): node is HTMLElement => node.nodeType === 1
@@ -673,6 +779,7 @@ function bindPart<P extends Primitive, S extends SlotName<P>>(
       goHome()
       container.clear()
       view = undefined
+      shell = undefined
       shown = false
       element.set(null)
     }
@@ -755,8 +862,16 @@ function bindPart<P extends Primitive, S extends SlotName<P>>(
     if (claimed?.lone) {
       release(claimed.instance, slot, own)
     }
+    const ranks = slotRanks.get(host) ?? []
+    ranks.splice(ranks.indexOf(rank), 1)
+    if (roving) {
+      const rovers = rovingRanks.get(host) ?? []
+      rovers.splice(rovers.indexOf(rank), 1)
+    }
+    // An element Angular took out keeps what the part wrote, as in other
+    // frameworks: Chrome never collects a detached <img> whose src is removed.
     const el = untracked(element)
-    if (el) {
+    if (el?.isConnected) {
       releaseAttrs(el, channel)
     }
   })
@@ -804,13 +919,28 @@ function usePart<P extends Primitive, S extends SlotName<P>>(
   props: () => PropsOf<P, S> = () => ({}) as PropsOf<P, S>,
   options: PartOptions = {}
 ) {
+  return useRankedPart(owner, slot, props, options)
+}
+
+// `usePart` for a part that gives its `data-slot` to the other parts on its
+// element that rank lower. A `roving` part's tab index moves with arrow keys.
+function useRankedPart<P extends Primitive, S extends SlotName<P>>(
+  owner: PrimitiveHandle<P>,
+  slot: S,
+  props: () => PropsOf<P, S> = () => ({}) as PropsOf<P, S>,
+  options: PartOptions = {},
+  rank = 0,
+  roving = false
+) {
   const { element, present, state } = bindPart(
     () => owner,
     slot,
     props,
     options,
     undefined,
-    {} as StateOf<P, S>
+    {} as StateOf<P, S>,
+    rank,
+    roving
   )
   return { element, present, state: state as Signal<StateOf<P, S>> }
 }
@@ -823,9 +953,10 @@ function useOutsidePart<P extends Primitive, S extends SlotName<P>>(
   slot: S,
   props: () => PropsOf<P, S> = () => ({}) as PropsOf<P, S>,
   options: PartOptions = {},
-  plain?: Plain
+  plain?: Plain,
+  rank = 0
 ) {
-  return bindPart(owner, slot, props, options, plain)
+  return bindPart(owner, slot, props, options, plain, undefined, rank)
 }
 
 export {
@@ -839,5 +970,6 @@ export {
   useOutsidePart,
   usePart,
   usePrimitive,
+  useRankedPart,
   useStore,
 }

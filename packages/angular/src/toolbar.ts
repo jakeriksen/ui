@@ -2,7 +2,7 @@ import { Directive, inject, input, type InputSignal } from "@angular/core"
 import { toolbar, type ToolbarOptions } from "@ui-sdk/core/toolbar"
 import { optionalBoolean } from "./inputs.ts"
 import { ToolbarGroupDisabled, ToolbarHandle } from "./toolbar-context.ts"
-import { useId, usePart, usePrimitive } from "./use-primitive.ts"
+import { useId, usePart, usePrimitive, useRankedPart } from "./use-primitive.ts"
 
 /**
  * A row of controls with one tab stop and arrow keys between them. Toggles and toggle groups inside join it. Put `uiToolbarButton` on menu and select triggers, and `uiToolbarInput` on fields.
@@ -55,12 +55,19 @@ class ToolbarButton {
   })
 
   /** The part's state, as a signal. */
-  readonly state = usePart(inject(Toolbar).handle, "button", () => ({
-    id: this.#id,
-    disabled: this.disabled(),
-    focusableWhenDisabled: this.focusableWhenDisabled(),
-    groupDisabled: this.#group?.disabled(),
-  })).state
+  readonly state = useRankedPart(
+    inject(Toolbar).handle,
+    "button",
+    () => ({
+      id: this.#id,
+      disabled: this.disabled(),
+      focusableWhenDisabled: this.focusableWhenDisabled(),
+      groupDisabled: this.#group?.disabled(),
+    }),
+    {},
+    1,
+    true
+  ).state
 }
 
 /**
@@ -96,12 +103,19 @@ class ToolbarInput {
   })
 
   /** The part's state, as a signal. */
-  readonly state = usePart(inject(Toolbar).handle, "input", () => ({
-    id: this.#id,
-    disabled: this.disabled(),
-    focusableWhenDisabled: this.focusableWhenDisabled(),
-    groupDisabled: this.#group?.disabled(),
-  })).state
+  readonly state = useRankedPart(
+    inject(Toolbar).handle,
+    "input",
+    () => ({
+      id: this.#id,
+      disabled: this.disabled(),
+      focusableWhenDisabled: this.focusableWhenDisabled(),
+      groupDisabled: this.#group?.disabled(),
+    }),
+    {},
+    1,
+    true
+  ).state
 }
 
 /**

@@ -279,7 +279,7 @@ tabs.focus()
 
 Solid follows React's column and Svelte follows Vue's, with `bind:` for two-way values and a `render` snippet.
 
-- **React:** parts type their props as `PartProps<Tag, State> & <Core>Props`, never inline re-declarations, so JSDoc reaches editors. Omit the element props that clash: `value`, `defaultValue`, `onChange`, `onSelect`.
+- **React:** parts type their props as `PartProps<Tag, State> & <Core>Props`, never inline re-declarations, so JSDoc reaches editors. Omit an element prop, like `value`, `defaultValue`, `onChange` or `onSelect`, only when an option takes its name or its job, as `onValueChange` takes `onChange`'s. A text field keeps `onSelect`, since no option takes it.
 - **Vue:** declare `emits` as an object with typed validators. Action handlers are also function props (§2), the one exception. Emit `<key>Change` first, then `update:<key>` only if the change wasn't canceled, so `cancel()` keeps `v-model` as it was. Optional booleans default to `undefined`. Keep named `v-model`s.
 - **Web components:** attributes are the kebab-case option and prop names, read from the primitive's schema: string, number, boolean and list kinds are attributes, `value` is a property, a parser function reads an attribute no kind fits (`modal`). Every attribute option also reflects as a property, like a native element's; booleans that start on are named in the define call's `defaults`, so their property reads `true` without the attribute and `false` writes `"false"`. Rich values (`items`, `payload`) are properties, except that a trigger's `payload` attribute gives a string the property overrides, so server-rendered triggers can carry one. Every callback becomes a cancelable, lowercase, composed event that doesn't bubble, with `detail: { value, reason, event, source }`, and `preventDefault()` calls `details.cancel()`. An event never takes the name of a native event that bubbles into the element: Trigger Menu's `onSelect` fires `itemselect`, since its text field fires `select` for selected text. Callbacks a part element already reports, like a menu checkbox item's, are `silent` on the owner so they don't fire twice. Action events add `detail.waitUntil(promise)`.
 
@@ -294,11 +294,11 @@ Solid follows React's column and Svelte follows Vue's, with `bind:` for two-way 
 
 ## 12. Keyboard shortcuts
 
-`shortcut` uses one syntax everywhere, like `"mod+k"`, where `mod` is ⌘ on Apple platforms and Ctrl elsewhere.
+`shortcut` uses one syntax everywhere, like `"mod+k"`, where `mod` is ⌘ on Apple platforms and Ctrl elsewhere. Several shortcuts for one action share the string, with a space between, like `"mod+shift+z mod+y"`; hints show the first.
 
 - **Where it goes:** every Trigger, where it opens or toggles what the trigger controls, with the reason `shortcut`; Menu and Command items, where it runs the item, and data APIs run it while the layer is closed; Tooltip, as a hint only.
 - **It sets `aria-keyshortcuts`,** and a `<Component>Shortcut` part (`MenuShortcut`, `TooltipShortcut`) shows the formatted keys. `formatShortcut()` from core formats them anywhere else.
-- **Bind through the core shortcut manager,** never a keydown listener of your own. `registerShortcut(shortcut, handler, { scope?, layer?, allowInInput?, when?, description? })` in `@ui-sdk/core/shortcuts` returns `unregister`. It's layer-scoped (a handler fires only when its scope isn't under an open modal layer, and the topmost layer wins), ignores editable fields unless the shortcut has a modifier or `allowInInput` is set, ignores IME composition, and warns in development when two live handlers claim the same keys.
+- **Bind through the core shortcut manager,** never a keydown listener of your own. `registerShortcut(shortcut, handler, { scope?, layer?, allowInInput?, when?, description? })` in `@ui-sdk/core/shortcuts` returns `unregister`. It's layer-scoped (a handler fires only when its scope isn't under an open modal layer, and the topmost layer wins), runs in editable fields only when the shortcut has a modifier, unless `allowInInput` is `true` (always) or `false` (never), ignores IME composition, and warns in development when two live handlers claim the same keys.
 - **Parts bind only while mounted.** For anything else, the framework packages export `useShortcut(shortcut, handler, options)`, and web components call `registerShortcut`.
 
 ```tsx

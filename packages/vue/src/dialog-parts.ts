@@ -63,10 +63,111 @@ const TriggerKey: InjectionKey<{
   dialog: () => DialogContext | undefined
 }> = Symbol("dialog-trigger")
 
-// Dialog and AlertDialog render the same parts over their own primitive, each
-// from its own module, so an app with only alert dialogs doesn't carry
-// Dialog's presentation. `viewport` renders the viewport around the content,
-// for a dialog that can present as a sheet.
+// The root's props. Dialog adds the ones an alert dialog doesn't take: it's
+// always modal and has no presentation.
+const sharedRootProps = {
+  open: optionalBoolean,
+  modelValue: optionalBoolean,
+  defaultOpen: optionalBoolean,
+  controller: Object as PropType<
+    DialogController<any, any> | AlertDialogController<any, any>
+  >,
+  dismissible: optionalBoolean,
+  persistentElements: [Array, Function] as PropType<
+    (Element | string)[] | (() => Element[])
+  >,
+  pendingAnnouncement: String,
+  debug: optionalBoolean,
+  container: containerProp,
+}
+const rootEmits = {
+  "update:open": (_open: boolean) => true,
+  "update:modelValue": (_open: boolean) => true,
+  openChange: (_open: boolean, _details: OpenDetails) => true,
+  openChangeComplete: (_open: boolean) => true,
+  payloadChange: (_payload: unknown, _details: PayloadDetails) => true,
+  dismissAttempt: (_details: DialogDismissAttemptDetails) => true,
+}
+
+function setupRoot(
+  primitive: typeof dialogPrimitive,
+  ContainerKey: InjectionKey<() => PopupContainer>,
+  props: {
+    container?: PopupContainer
+    controller?: DialogController<any, any> | AlertDialogController<any, any>
+  },
+  { slots, emit }: SetupContext<typeof rootEmits>
+) {
+  provide(ContainerKey, () => props.container)
+  const callbacks = {
+    onOpenChange: (open: boolean, details: OpenDetails) => {
+      // The change event runs first, so canceling it also keeps v-model as it was.
+      emit("openChange", open, details)
+      if (details.canceled) {
+        return
+      }
+      emit("update:open", open)
+      emit("update:modelValue", open)
+    },
+    onOpenChangeComplete: (open: boolean) => emit("openChangeComplete", open),
+    onPayloadChange: (payload: unknown, details: PayloadDetails) =>
+      emit("payloadChange", payload, details),
+    onDismissAttempt: (details: DialogDismissAttemptDetails) =>
+      emit("dismissAttempt", details),
+  }
+  const dialog = usePrimitive(primitive, () => ({
+    ...copyProps(props as Record<string, any>, "container"),
+    open:
+      (props as { open?: boolean }).open ??
+      (props as { modelValue?: boolean }).modelValue,
+    ...callbacks,
+  }))
+  useControllerEntry(() => props.controller, dialog)
+  return () => slots.default?.()
+}
+
+function defineDialogRoot(
+  primitive: typeof dialogPrimitive,
+  name: string,
+  ContainerKey: InjectionKey<() => PopupContainer>
+) {
+  return renderless(
+    defineComponent({
+      name,
+      props: {
+        ...sharedRootProps,
+        modal: {
+          type: [Boolean, String] as PropType<boolean | "trap-focus">,
+          default: undefined,
+        },
+        closeOnOutsidePress: optionalBoolean,
+        presentation: String as PropType<"auto" | "dialog" | "sheet">,
+      },
+      emits: rootEmits,
+      setup: (props, context) =>
+        setupRoot(primitive, ContainerKey, props, context),
+    })
+  )
+}
+
+function defineAlertDialogRoot(
+  primitive: typeof dialogPrimitive,
+  name: string,
+  ContainerKey: InjectionKey<() => PopupContainer>
+) {
+  return renderless(
+    defineComponent({
+      name,
+      props: sharedRootProps,
+      emits: rootEmits,
+      setup: (props, context) =>
+        setupRoot(primitive, ContainerKey, props, context),
+    })
+  )
+}
+
+// Dialog and AlertDialog share these parts over their own primitive.
+// `viewport` wraps the content for a dialog that can present as a sheet.
 function defineDialogParts(
   primitive: typeof dialogPrimitive,
   name: string,
@@ -77,90 +178,8 @@ function defineDialogParts(
     `${name}-container`
   )
   const parts = createParts(primitive, { title: "h2", description: "p" })
-
-  // The root's props. Dialog adds the ones an alert dialog doesn't take: it's
-  // always modal and has no presentation.
-  const sharedProps = {
-    open: optionalBoolean,
-    modelValue: optionalBoolean,
-    defaultOpen: optionalBoolean,
-    controller: Object as PropType<
-      DialogController<any, any> | AlertDialogController<any, any>
-    >,
-    dismissible: optionalBoolean,
-    persistentElements: [Array, Function] as PropType<
-      (Element | string)[] | (() => Element[])
-    >,
-    pendingAnnouncement: String,
-    debug: optionalBoolean,
-    container: containerProp,
-  }
-  const emits = {
-    "update:open": (_open: boolean) => true,
-    "update:modelValue": (_open: boolean) => true,
-    openChange: (_open: boolean, _details: OpenDetails) => true,
-    openChangeComplete: (_open: boolean) => true,
-    payloadChange: (_payload: unknown, _details: PayloadDetails) => true,
-    dismissAttempt: (_details: DialogDismissAttemptDetails) => true,
-  }
-  const setup = (
-    props: {
-      container?: PopupContainer
-      controller?: DialogController<any, any> | AlertDialogController<any, any>
-    },
-    { slots, emit }: SetupContext<typeof emits>
-  ) => {
-    provide(ContainerKey, () => props.container)
-    const callbacks = {
-      onOpenChange: (open: boolean, details: OpenDetails) => {
-        // The change event runs first, so canceling it also keeps v-model as it was.
-        emit("openChange", open, details)
-        if (details.canceled) {
-          return
-        }
-        emit("update:open", open)
-        emit("update:modelValue", open)
-      },
-      onOpenChangeComplete: (open: boolean) => emit("openChangeComplete", open),
-      onPayloadChange: (payload: unknown, details: PayloadDetails) =>
-        emit("payloadChange", payload, details),
-      onDismissAttempt: (details: DialogDismissAttemptDetails) =>
-        emit("dismissAttempt", details),
-    }
-    const dialog = usePrimitive(primitive, () => ({
-      ...copyProps(props as Record<string, any>, "container"),
-      open:
-        (props as { open?: boolean }).open ??
-        (props as { modelValue?: boolean }).modelValue,
-      ...callbacks,
-    }))
-    useControllerEntry(() => props.controller, dialog)
-    return () => slots.default?.()
-  }
-  const AlertRoot = renderless(
-    defineComponent({
-      name,
-      props: sharedProps,
-      emits,
-      setup: (props, context) => setup(props, context),
-    })
-  )
-  const Root = renderless(
-    defineComponent({
-      name,
-      props: {
-        ...sharedProps,
-        modal: {
-          type: [Boolean, String] as PropType<boolean | "trap-focus">,
-          default: undefined,
-        },
-        closeOnOutsidePress: optionalBoolean,
-        presentation: String as PropType<"auto" | "dialog" | "sheet">,
-      },
-      emits,
-      setup: (props, context) => setup(props, context),
-    })
-  )
+  // The dialog of the viewport the app placed, whose content renders inside as it is.
+  const ViewportKey: InjectionKey<DialogContext> = Symbol(`${name}-viewport`)
 
   const Trigger = withElement(
     "button",
@@ -233,6 +252,29 @@ function defineDialogParts(
     })
   )
 
+  const Viewport = withElement(
+    "div",
+    defineComponent({
+      name: `${name}Viewport`,
+      inheritAttrs: false,
+      props: { keepMounted: optionalBoolean },
+      slots: Object as PartSlots<typeof primitive, "viewport">,
+      setup(props) {
+        const dialog = useHandle(primitive)
+        provide(ViewportKey, dialog)
+        const target = usePopupContainer(inject(ContainerKey, () => undefined))
+        const part = usePart(dialog, "viewport", () => ({
+          placed: true,
+          keepMounted: props.keepMounted,
+        }))
+        return () => {
+          const element = part()
+          return element && renderPopup(element, target())
+        }
+      },
+    })
+  )
+
   const Content = withPayload(
     withElement(
       "div",
@@ -256,17 +298,20 @@ function defineDialogParts(
           const dialog = useHandle(primitive)
           const fromRoot = inject(ContainerKey, () => undefined)
           const target = usePopupContainer(() => props.container ?? fromRoot())
+          const placed = inject(ViewportKey, null) === dialog
           const content = () => ({
             initialFocus: props.initialFocus,
             finalFocus: props.finalFocus,
             keepMounted: props.keepMounted,
             inline: props.inline,
+            // Core warns that it does nothing in a viewport.
+            container: placed ? props.container : undefined,
           })
           const part = usePart(dialog, "content", content)
           return () => {
             const element = part()
-            if (!element) {
-              return null
+            if (!element || placed) {
+              return element
             }
             const shown = viewport ? viewport(dialog, element) : element
             return props.inline ? shown : renderPopup(shown, target())
@@ -303,6 +348,19 @@ function defineDialogParts(
     })
   )
 
+  return {
+    ContainerKey,
+    Trigger,
+    Backdrop,
+    Viewport,
+    Content,
+    Title: parts.Title,
+    Description: parts.Description,
+    Close,
+  }
+}
+
+function defineDialogShortcut(primitive: typeof dialogPrimitive, name: string) {
   // The bound part of a shortcut, once its dialog is known. It binds once, so it's
   // keyed by the dialog's instance and binds again when a trigger switches dialogs.
   const ShortcutBinding = defineComponent({
@@ -327,8 +385,7 @@ function defineDialogParts(
     },
   })
 
-  // Shows a trigger's shortcut, like ⌘K, inside the trigger. Hidden from screen readers, which hear aria-keyshortcuts.
-  const Shortcut = withElement(
+  return withElement(
     "span",
     defineComponent({
       name: `${name}Shortcut`,
@@ -365,18 +422,11 @@ function defineDialogParts(
       },
     })
   )
-
-  return {
-    Root,
-    AlertRoot,
-    Trigger,
-    Backdrop,
-    Content,
-    Title: parts.Title,
-    Description: parts.Description,
-    Close,
-    Shortcut,
-  }
 }
 
-export { defineDialogParts }
+export {
+  defineAlertDialogRoot,
+  defineDialogParts,
+  defineDialogRoot,
+  defineDialogShortcut,
+}

@@ -336,6 +336,61 @@ test("a small popup lines up with its anchor under a slight CSS zoom", async ({
   expectBelow(placed, 4.2)
 })
 
+test("a popup grows out of its anchor's edge, across its side offset, on every side", async ({
+  page,
+}) => {
+  await place(page, anchor("position: fixed; left: 300px; top: 300px") + popup)
+  await page.evaluate(() =>
+    (window as unknown as { stopProbe: () => void }).stopProbe()
+  )
+  const originOn = (side: string, align: string) =>
+    page.evaluate(
+      async ({ side, align }) => {
+        const { loadCoreModule } = window as unknown as {
+          loadCoreModule: (name: string) => Promise<{
+            position: (
+              anchor: Element,
+              el: HTMLElement,
+              options: object
+            ) => () => void
+          }>
+        }
+        const { position } = await loadCoreModule("position")
+        const popup = document.getElementById("probe-popup")!
+        const stop = position(document.getElementById("probe-anchor")!, popup, {
+          side,
+          align,
+          sideOffset: 10,
+        })
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve))
+        )
+        const { x, y } = popup.getBoundingClientRect()
+        const [originX, originY] = getComputedStyle(popup)
+          .getPropertyValue("--transform-origin")
+          .split(" ")
+          .map(parseFloat)
+        stop()
+        return [x + originX, y + originY]
+      },
+      { side, align }
+    )
+  const edges = {
+    top: (along: number) => [300 + 80 * along, 300],
+    right: (along: number) => [380, 300 + 30 * along],
+    bottom: (along: number) => [300 + 80 * along, 330],
+    left: (along: number) => [300, 300 + 30 * along],
+  }
+  const alignments = { start: 0, center: 0.5, end: 1 }
+  for (const [side, edge] of Object.entries(edges)) {
+    for (const [align, along] of Object.entries(alignments)) {
+      expect(await originOn(side, align), `${side} ${align}`).toEqual(
+        edge(along)
+      )
+    }
+  }
+})
+
 test("a popup lines up with an anchor that renders only its text", async ({
   page,
 }) => {
@@ -375,6 +430,93 @@ test("a popup follows an anchor that renders only its children", async ({
   )
   await expect.poll(below).toEqual([0, 4])
   expect((await page.locator("#probe-popup").boundingBox())!.x).toBe(400)
+})
+
+const rows = (count: number) => '<div style="height: 28px"></div>'.repeat(count)
+
+// 58px of room below the anchor and 588px above.
+const nearBottom = (style: string, content: string) =>
+  anchor("position: fixed; left: 300px; top: 600px") +
+  `<div id="probe-popup" popover="manual" style="box-sizing: border-box; width: 200px; overflow-y: auto; padding: 0; border: 0; margin: 0; ${style}">${content}</div>`
+
+const sideAndBox = async (page: Page) => ({
+  side: await page.locator("#probe-popup").getAttribute("data-side"),
+  ...(await boxes(page)).popup,
+})
+
+for (const [placedBy, motion] of [
+  ["the browser", ""],
+  ["script", "transition: opacity 1s"],
+]) {
+  test(`a popup that outgrows the room it was given flips as it would open, placed by ${placedBy}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 800, height: 700 })
+    const style = `max-height: var(--available-height); ${motion}`
+    expectBelow(await place(page, nearBottom(style, rows(1))))
+    await page.evaluate(
+      (more) =>
+        document
+          .getElementById("probe-popup")!
+          .insertAdjacentHTML("beforeend", more),
+      rows(9)
+    )
+    await expect
+      .poll(() => sideAndBox(page))
+      .toMatchObject({ side: "top", height: 280 })
+    const grown = await sideAndBox(page)
+    await page.evaluate(() => {
+      ;(window as unknown as { stopProbe: () => void }).stopProbe()
+      document.getElementById("probe-stage")!.remove()
+    })
+    await place(page, nearBottom(style, rows(10)))
+    expect(await sideAndBox(page)).toEqual(grown)
+  })
+
+  test(`a popup that exactly fills the room it was given flips when it grows, placed by ${placedBy}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 800, height: 700 })
+    const style = `max-height: var(--available-height); ${motion}`
+    const filled = '<div style="height: 58px"></div>'
+    expectBelow(await place(page, nearBottom(style, filled)))
+    await page.evaluate(
+      (more) =>
+        document
+          .getElementById("probe-popup")!
+          .insertAdjacentHTML("beforeend", more),
+      rows(5)
+    )
+    await expect
+      .poll(() => sideAndBox(page))
+      .toMatchObject({ side: "top", height: 198 })
+  })
+}
+
+test("a popup capped by its own styles to the room below stays below", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 700 })
+  await place(
+    page,
+    nearBottom("max-height: min(var(--available-height), 58px)", rows(10))
+  )
+  const flips = await page.evaluate(async () => {
+    const anchor = document.getElementById("probe-anchor")!
+    let changes = 0
+    const observer = new MutationObserver(() => changes++)
+    observer.observe(document.getElementById("probe-popup")!, {
+      attributeFilter: ["data-side"],
+    })
+    for (let frame = 0; frame < 30; frame++) {
+      anchor.style.top = `${600 - (frame % 2) * 0.4}px`
+      await new Promise(requestAnimationFrame)
+    }
+    observer.disconnect()
+    return changes
+  })
+  expect(flips).toBe(0)
+  expect(await sideAndBox(page)).toMatchObject({ side: "bottom", height: 58 })
 })
 
 test("a popup stays in the part of the page a pinch zoom shows", async ({

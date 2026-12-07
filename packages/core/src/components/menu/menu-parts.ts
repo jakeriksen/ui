@@ -2,7 +2,7 @@ import { dev, warn } from "#dev"
 import { checkName } from "#name-check"
 import { bindHold } from "../../foundation/direct-manipulation/hold"
 import { isPromise } from "../../foundation/kernel/action"
-import { keyWhileBound } from "../../foundation/kernel/bound-keys"
+import { keyWhileBound, later } from "../../foundation/kernel/bound-keys"
 import {
   buttonElement,
   buttonElementAttrs,
@@ -23,8 +23,10 @@ import {
   type ItemIconProps,
   type ItemIconState,
 } from "../../foundation/lists/item-icon"
+import { arrowPart } from "../../foundation/lists/listbox-parts"
 import { checkedAttrs, idPart, openAttrs } from "../../foundation/kernel/attrs"
 import { on, selectEvent } from "../../foundation/kernel/events"
+import { changeSource } from "../../foundation/kernel/input-source"
 import { trackInput } from "../../foundation/kernel/modality"
 import {
   awake,
@@ -40,6 +42,7 @@ import {
 import { selects } from "../../foundation/kernel/selects"
 
 import type {
+  MenuArrowState,
   MenuCheckboxItemState,
   MenuContentState,
   MenuContextTriggerState,
@@ -82,31 +85,17 @@ const firstTrigger = (state: MenuState, part: { api: MenuApi }) =>
     : undefined
 
 // The content is named by the trigger that opened it, which a context area or
-// a controller's open without a trigger isn't. A submenu's trigger always names it.
+// a controller's open without a trigger isn't. A submenu's trigger always names
+// it. Its own aria-label wins, since a trigger is often an icon or a verb.
 const namedByTrigger = (state: MenuState, nested: boolean) =>
-  nested ||
-  (state.trigger === null
-    ? state.triggers.length > 0
-    : state.triggers.includes(state.trigger))
+  !state.named &&
+  (nested ||
+    (state.trigger === null
+      ? state.triggers.length > 0
+      : state.triggers.includes(state.trigger)))
 
 const triggerElement = (state: MenuState, key: string) =>
   state.triggerElements[key] ?? "button"
-
-// State the items never read: what the popup, its triggers and its groups show.
-const unreadByItems = {
-  open: [],
-  mounted: [],
-  presentation: [],
-  openChild: [],
-  trigger: [],
-  payload: [],
-  barStop: [],
-  barDisabled: [],
-  groupLabels: [],
-  triggers: [],
-  triggerElements: [],
-  shortcutItems: [],
-} as const
 
 // Every key of the menu's state, so a part that shows little of it hears only
 // what it reads: a group isn't woken by each highlight.
@@ -130,12 +119,34 @@ const menuKeys = Object.keys({
   shortcutItems: 0,
   pending: 0,
   error: 0,
+  named: 0,
 } satisfies Record<keyof MenuState, 0>) as (keyof MenuState)[]
 
 const unreadBesides = (...read: (keyof MenuState)[]) =>
   Object.fromEntries(
     menuKeys.filter((key) => !read.includes(key)).map((key) => [key, []])
   ) as { [Key in keyof MenuState]?: [] }
+
+// State the items never read: what the popup, its triggers and its groups show.
+const unreadByItems = /* @__PURE__ */ unreadBesides(
+  "nested",
+  "barred",
+  "highlighted",
+  "values",
+  "apple",
+  "pending",
+  "error"
+)
+
+const isAriaDisabled = (el: HTMLElement) =>
+  el.getAttribute("aria-disabled") === "true"
+
+const hoverItem = {
+  pointermove: (
+    event: PointerEvent,
+    { api, el }: { api: MenuApi; el?: HTMLElement }
+  ) => api.internal.hoverItem(el!, event),
+}
 
 // The menu's slots, which its features' slots join.
 const menuSlots = (slot: SlotFactory<MenuState, MenuApi>) => ({
@@ -293,7 +304,7 @@ const menuSlots = (slot: SlotFactory<MenuState, MenuApi>) => ({
     },
     press({ api, key, props, el, store }, event) {
       if (api.root() !== api) {
-        if (props.disabled || el?.getAttribute("aria-disabled") === "true") {
+        if (props.disabled || (el && isAriaDisabled(el))) {
           return
         }
         if (!api.isOpen()) {
@@ -347,7 +358,9 @@ const menuSlots = (slot: SlotFactory<MenuState, MenuApi>) => ({
     // A root trigger's own state and shortcuts are in place while its menu sleeps.
     asleep(el, part) {
       const { store, key, id } = part
-      checkName(el, "The trigger", { component: "menu", id })
+      if (dev) {
+        checkName(el, "The trigger", { component: "menu", id })
+      }
       // A key press that wakes the menu opens it as the keyboard does, which this tells from the start.
       trackInput()
       const state = store.get()
@@ -398,8 +411,8 @@ const menuSlots = (slot: SlotFactory<MenuState, MenuApi>) => ({
           store
         ),
         // Data menus run their items' shortcuts while closed.
-        bindItemShortcuts(store, el, (value, event) =>
-          awake(part).runAction(value, event)
+        bindItemShortcuts(store, el, (value, source) =>
+          awake(part).runAction(value, undefined, source)
         ),
         () => {
           if (store.get().trigger === key && !store.get().open) {
@@ -431,7 +444,7 @@ const menuSlots = (slot: SlotFactory<MenuState, MenuApi>) => ({
           label: () => labelOf(el),
           disabled: () =>
             !!api.itemProps<SubTriggerProps>("trigger", key)?.disabled ||
-            el.getAttribute("aria-disabled") === "true",
+            isAriaDisabled(el),
           activate: (event) =>
             api.show({ focus: "first", event, reason: "trigger-press" }),
           openSubmenu: (focus, reason, event) =>
@@ -489,7 +502,8 @@ const menuSlots = (slot: SlotFactory<MenuState, MenuApi>) => ({
         "presentation",
         "payload",
         "trigger",
-        "triggers"
+        "triggers",
+        "named"
       )
     ),
     connect: registerPopupElement,
@@ -566,26 +580,41 @@ const menuSlots = (slot: SlotFactory<MenuState, MenuApi>) => ({
       // Read on every check, so the popup follows prop changes while open.
       const props = () => api.itemProps<ContentProps>("content", key) ?? initial
       let firstItem: number | undefined
-      return api.internal.presentation.bind(el, {
+      const name = () => {
+        const named = el.hasAttribute("aria-label")
+        if (named !== !!store.get().named) {
+          later(store, (draft) => {
+            draft.named = named
+          })
+        }
+      }
+      name()
+      const observer = new MutationObserver(name)
+      observer.observe(el, { attributeFilter: ["aria-label"] })
+      const unbind = api.internal.presentation.bind(el, {
         anchor: () => api.anchor(el, props().anchor),
         position: () => {
           const trigger = api.triggerElement()
           firstItem ??= parentMenu ? firstItemOffset(el) : 0
           const latest = props()
-          return placementOptions(latest, {
-            // Submenus and the menus of a vertical menubar open to the side.
-            side:
-              latest.side ??
-              (parentMenu ||
-              api.menubar()?.internal.orientation() === "vertical"
-                ? isRTL(trigger)
-                  ? "left"
-                  : "right"
-                : "bottom"),
-            align: "start",
-            sideOffset: parentMenu ? 0 : 4,
-            alignOffset: -firstItem,
-          })
+          return placementOptions(
+            latest,
+            {
+              // Submenus and the menus of a vertical menubar open to the side.
+              side:
+                latest.side ??
+                (parentMenu ||
+                api.menubar()?.internal.orientation() === "vertical"
+                  ? isRTL(trigger)
+                    ? "left"
+                    : "right"
+                  : "bottom"),
+              align: "start",
+              sideOffset: parentMenu ? 0 : 4,
+              alignOffset: -firstItem,
+            },
+            api.internal.arrowElement()
+          )
         },
         rendered: (listener) => onProps(part, listener),
         initialFocus: api.internal.runPendingFocus,
@@ -594,6 +623,10 @@ const menuSlots = (slot: SlotFactory<MenuState, MenuApi>) => ({
           parentMenu &&
           (() => [parentMenu.popupElement(), api.triggerElement()]),
       })
+      return () => {
+        observer.disconnect()
+        unbind?.()
+      }
     },
   }),
 
@@ -642,9 +675,7 @@ const menuSlots = (slot: SlotFactory<MenuState, MenuApi>) => ({
         ? ariaKeyshortcuts(props.shortcut, state.apple)
         : undefined,
     }),
-    on: {
-      pointermove: (event, { api, el }) => api.internal.hoverItem(el!, event),
-    },
+    on: hoverItem,
     press: ({ api, key, props }, event) => activateItem(api, key, props, event),
     bind(el, { api, key, props, id }) {
       if (dev && !props.label && !labelOf(el).trim()) {
@@ -660,7 +691,7 @@ const menuSlots = (slot: SlotFactory<MenuState, MenuApi>) => ({
           key,
           kind: "item",
           label: () => current().label ?? labelOf(el),
-          disabled: () => el.getAttribute("aria-disabled") === "true",
+          disabled: () => isAriaDisabled(el),
           activate: (event) => activateItem(api, key, current(), event),
         }),
       ]
@@ -777,6 +808,39 @@ const menuContextTrigger = /* @__PURE__ */ (() => ({
   },
 }))()
 
+const checkableAttrs = (
+  id: string,
+  checked: boolean,
+  disabled: boolean | undefined
+) => ({
+  id,
+  tabindex: "-1",
+  "aria-checked": String(checked),
+  "aria-disabled": disabled ? "true" : undefined,
+  "data-disabled": disabled ? "" : undefined,
+  ...checkedAttrs(checked),
+})
+
+function registerCheckable<Props extends { label?: string }>(
+  el: HTMLElement,
+  api: MenuApi,
+  slot: "checkbox-item" | "radio-item",
+  key: string,
+  entryKey: string,
+  kind: "checkbox" | "radio",
+  props: Props,
+  activate: (api: MenuApi, latest: Props, event?: Event) => void
+) {
+  const latest = () => api.itemProps<Props>(slot, key) ?? props
+  return api.internal.register(el, {
+    key: entryKey,
+    kind,
+    label: () => latest().label ?? labelOf(el),
+    disabled: () => isAriaDisabled(el),
+    activate: (event) => activate(api, latest(), event),
+  })
+}
+
 /** Checkbox and radio items, their radio groups and the check or dot inside them. */
 const menuCheckable = /* @__PURE__ */ (() => ({
   slots: {
@@ -802,37 +866,25 @@ const menuCheckable = /* @__PURE__ */ (() => ({
         disabled: !!props.disabled,
         checked: api.checkboxValue(props),
       }),
-      attrs: (state, { id, key, props, api }) => {
-        const checked = api.checkboxValue(props)
-        return {
-          id: `${id}-item-${idPart(key)}`,
-          tabindex: "-1",
-          "aria-checked": String(checked),
-          "aria-disabled": props.disabled ? "true" : undefined,
-          "data-disabled": props.disabled ? "" : undefined,
-          ...checkedAttrs(checked),
-        }
-      },
-      on: {
-        pointermove: (event, { api, el }) => api.internal.hoverItem(el!, event),
-      },
+      attrs: (_state, { id, key, props, api }) =>
+        checkableAttrs(
+          `${id}-item-${idPart(key)}`,
+          api.checkboxValue(props),
+          props.disabled
+        ),
+      on: hoverItem,
       press: ({ api, props }, event) => toggleCheckbox(api, props, event),
-      bind(el, { api, key, props }) {
-        return api.internal.register(el, {
+      bind: (el, { api, key, props }) =>
+        registerCheckable(
+          el,
+          api,
+          "checkbox-item",
           key,
-          kind: "checkbox",
-          label: () =>
-            (api.itemProps<CheckboxProps>("checkbox-item", key) ?? props)
-              .label ?? labelOf(el),
-          disabled: () => el.getAttribute("aria-disabled") === "true",
-          activate: (event) =>
-            toggleCheckbox(
-              api,
-              api.itemProps<CheckboxProps>("checkbox-item", key) ?? props,
-              event
-            ),
-        })
-      },
+          key,
+          "checkbox",
+          props,
+          toggleCheckbox
+        ),
     }),
 
     "radio-group": menuSlot<RadioGroupProps, MenuRadioGroupState>({
@@ -880,37 +932,25 @@ const menuCheckable = /* @__PURE__ */ (() => ({
         disabled: !!props.disabled,
         checked: api.radioValue(props.group!) === props.value,
       }),
-      attrs: (state, { id, key, props, api }) => {
-        const checked = api.radioValue(props.group!) === props.value
-        return {
-          id: `${id}-item-${idPart(props.group ?? "")}-${idPart(key)}`,
-          tabindex: "-1",
-          "aria-checked": String(checked),
-          "aria-disabled": props.disabled ? "true" : undefined,
-          "data-disabled": props.disabled ? "" : undefined,
-          ...checkedAttrs(checked),
-        }
-      },
-      on: {
-        pointermove: (event, { api, el }) => api.internal.hoverItem(el!, event),
-      },
+      attrs: (_state, { id, key, props, api }) =>
+        checkableAttrs(
+          `${id}-item-${idPart(props.group ?? "")}-${idPart(key)}`,
+          api.radioValue(props.group!) === props.value,
+          props.disabled
+        ),
+      on: hoverItem,
       press: ({ api, props }, event) => selectRadio(api, props, event),
-      bind(el, { api, key, props }) {
-        return api.internal.register(el, {
-          key: `${props.group}:${key}`,
-          kind: "radio",
-          label: () =>
-            (api.itemProps<RadioProps>("radio-item", key) ?? props).label ??
-            labelOf(el),
-          disabled: () => el.getAttribute("aria-disabled") === "true",
-          activate: (event) =>
-            selectRadio(
-              api,
-              api.itemProps<RadioProps>("radio-item", key) ?? props,
-              event
-            ),
-        })
-      },
+      bind: (el, { api, key, props }) =>
+        registerCheckable(
+          el,
+          api,
+          "radio-item",
+          key,
+          `${props.group}:${key}`,
+          "radio",
+          props,
+          selectRadio
+        ),
     }),
 
     // The check or dot inside a checkbox or radio item.
@@ -961,6 +1001,19 @@ const menuItemIcons = /* @__PURE__ */ (() => ({
         subscribe: (api) => api.parentMenu()?.internal.subscribe,
       }),
       selects: selects({ values: [] }),
+    }),
+  },
+}))()
+
+/**
+ * The `arrow` slot: an arrow on the content's edge that points at the trigger.
+ * A feature, so a menu that never renders one ships none of its code.
+ */
+const menuArrow = /* @__PURE__ */ (() => ({
+  slots: {
+    arrow: menuSlot<{}, MenuArrowState>({
+      ...arrowPart<MenuState, MenuApi>(),
+      selects: selects(unreadBesides("open", "presentation")),
     }),
   },
 }))()
@@ -1017,11 +1070,12 @@ function activateItem(
     taken.add(event)
   }
   api.clearError(key)
-  const results: unknown[] = [props.onSelect?.(selection)]
+  const source = changeSource("action", event)
+  const results: unknown[] = [props.onSelect?.(selection, { source })]
   // Keeps the menu open, whether the item was clicked, pressed or chosen with a key.
   const prevented = selection.defaultPrevented
   if (!prevented && props.value !== undefined) {
-    results.push(api.root().runAction(props.value, event))
+    results.push(api.root().runAction(props.value, event, source))
   }
   const closes = !prevented && props.closeOnSelect !== false
   const pending = results.filter(isPromise)
@@ -1081,4 +1135,10 @@ function selectRadio(api: MenuApi, props: RadioProps, event?: Event) {
   }
 }
 
-export { menuCheckable, menuContextTrigger, menuItemIcons, menuSlots }
+export {
+  menuArrow,
+  menuCheckable,
+  menuContextTrigger,
+  menuItemIcons,
+  menuSlots,
+}

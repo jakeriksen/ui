@@ -171,17 +171,18 @@ const primitives = new WeakMap<object, Primitive>()
  * from its HTML. Part ids stay unprefixed, since some are keys, like saved
  * resizable layouts. Only a component's script can call `$props.id()`, and
  * only it matches between the server and the client, so the id is passed in.
- * @stable
+ * With `refuses`, a parent that kept its value through a change callback refused it.
  */
 function usePrimitive<P extends Primitive>(
   primitive: P,
-  options: () => OptionsOf<P> & { id: string }
+  options: () => OptionsOf<P> & { id: string },
+  refuses = true
 ) {
   const snapshot = createListSnapshots(primitive, memo)
   // The first options go into the constructor, since effects never run on the server.
   const first = untrack(() => snapshot(options())) as Record<string, unknown>
   const prefixed = `ui-sdk-${first.id}`
-  const bindable = trackBindable(primitive, first, options)
+  const bindable = trackBindable(primitive, first, options, refuses)
   const hasComplete = "onOpenChangeComplete" in schemaOf(primitive).options
   const removals: Promise<void>[] | undefined = hasComplete ? [] : undefined
   const resolve = (next: Record<string, unknown>) => {
@@ -346,6 +347,21 @@ function withoutPartProps(props: Record<string, unknown>) {
   }
   return result
 }
+
+// Svelte writes these through a property of another name, `readOnly` for
+// `readonly`, and caches `""` under that name but clears it under this one, so a
+// second `""` is skipped. `true` sets the property each time and renders the same.
+const aliased = new Set([
+  "readonly",
+  "novalidate",
+  "formnovalidate",
+  "playsinline",
+  "allowfullscreen",
+  "ismap",
+  "nomodule",
+  "disablepictureinpicture",
+  "disableremoteplayback",
+])
 
 // Attributes in `skip` may differ.
 function sameAttrs(a: Attrs, b: Attrs, skip?: readonly string[]) {
@@ -754,7 +770,7 @@ function useHandlePart<P extends Primitive, S extends SlotName<P>>(
       for (const key in own) {
         const value = own[key]
         if (value !== undefined && !(key === "id" && attributes.id != null)) {
-          result[key] = value
+          result[key] = value === "" && aliased.has(key) ? true : value
         }
       }
       if ("style" in resolved) {
@@ -786,6 +802,43 @@ function plainPart<State>(
     slot: (user: Record<string, unknown>) =>
       withoutPartProps({ ...defaults, ...user }),
     state,
+  }
+}
+
+function useConnectedPart<P extends Primitive, S extends SlotName<P>>(
+  owner: () => PrimitiveHandle<P> | undefined,
+  name: S,
+  props: () => PropsOf<P, S>,
+  fallback: () => PartBinding<StateOf<P, S>>
+) {
+  const initial = untrack(owner)
+  let bound = $state<Part<P, S> | undefined>(
+    initial ? useHandlePart(() => owner() ?? initial, name, props) : undefined
+  )
+  if (!initial) {
+    $effect(() => {
+      const current = owner()
+      if (!current) {
+        bound = undefined
+        return
+      }
+      let part: Part<P, S> | undefined
+      const stop = $effect.root(() => {
+        part = useHandlePart(() => owner() ?? current, name, props)
+      })
+      bound = part
+      return () => {
+        stop()
+        bound = undefined
+      }
+    })
+  }
+  const active = () => (owner() && bound) || fallback()
+  return {
+    slot: (user: Record<string, unknown>) => active().slot(user),
+    get state() {
+      return active().state
+    },
   }
 }
 
@@ -841,6 +894,7 @@ export {
   primitives,
   type PrimitiveHandle,
   type SlotAttributes,
+  useConnectedPart,
   useHandlePart,
   usePrimitive,
   wrapPart,

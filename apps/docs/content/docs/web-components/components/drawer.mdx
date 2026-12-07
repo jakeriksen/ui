@@ -127,6 +127,8 @@ Set the element’s `open` and `snapPoint` properties, and listen for `openchang
 </script>
 ```
 
+A drawer that's open when it mounts skips its entrance, so one the server renders open doesn't rise as the page loads. To have it slide in, mount it closed and open it on the next frame.
+
 ## Not Dismissible
 
 With `dismissible="false"`, Escape, outside presses, back gestures, and swipes leave the drawer open. `dismissattempt` tells you what was tried, so you can offer a way to discard unsaved work. Close parts, triggers, and controllers can still close it deliberately.
@@ -271,6 +273,14 @@ This recipe uses a media query to choose a drawer on a narrow screen and a dialo
   isDesktop.addEventListener("change", render)
   render()
 </script>
+```
+
+Popups with `presentation="auto"` show a sheet on a small touch screen. To make a drawer switch at the same point, such as a side panel that becomes a bottom sheet on a phone, read `matchesSheet()` from `@ui-sdk/core` as the drawer opens. It's false on the server.
+
+```ts
+import { matchesSheet } from "@ui-sdk/core"
+
+const side = matchesSheet() ? "bottom" : "right"
 ```
 
 ## Driver and Physics

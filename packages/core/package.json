@@ -1,6 +1,6 @@
 {
   "name": "@ui-sdk/core",
-  "version": "0.1.0-beta.23",
+  "version": "0.1.0-beta.24",
   "description": "A library of behaviors to build your components. Made for agents.",
   "keywords": [
     "ui",
@@ -106,6 +106,7 @@
     "./renderer": "./src/renderer.ts",
     "./testing": "./src/testing.ts",
     "./internal/*": "./src/*.ts",
+    "./layer.css": "./src/layer.css",
     "./web.css": "./src/web.css"
   },
   "sideEffects": [
@@ -415,6 +416,7 @@
         "default": "./dist/testing.js"
       },
       "./package.json": "./package.json",
+      "./layer.css": "./dist/layer.css",
       "./web.css": "./dist/web.css"
     }
   },

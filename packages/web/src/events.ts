@@ -304,6 +304,7 @@ import type { UiActionDetail } from "./action"
 import type { ToastContent } from "./toast"
 import type {
   ChangeDetails,
+  ChangeSource,
   CommitDetails,
   DismissAttemptDetails,
   DismissAttemptReason,
@@ -619,6 +620,7 @@ type MenuEvents<Payload = unknown> = OpenEvents<MenuOpenChangeReason> & {
   action: CustomEvent<{
     value: string
     event?: Event
+    source: ChangeSource
     waitUntil: (promise: Promise<unknown>) => void
   }>
   checkedchange: UiDetailedChangeEvent<boolean, MenuCheckedChangeDetails>
@@ -1748,6 +1750,8 @@ type CommandEvents = {
   /** A command ran, with its value. Pass a Promise to `waitUntil()` to keep it pending until it settles. */
   action: CustomEvent<{
     value: string
+    event?: Event
+    source: ChangeSource
     waitUntil: (promise: Promise<unknown>) => void
   }>
 }
@@ -1846,6 +1850,7 @@ type TriggerMenuEvents = {
       argument?: string
     }
   >
+  highlight: UiHighlightEvent
   /**
    * An item was chosen. `preventDefault()` skips the insertion, and `detail.waitUntil(promise)` inserts a pending token.
    * Not `select`, which the field fires for selected text.
@@ -1892,6 +1897,7 @@ type TreeEvents = {
   action: CustomEvent<{
     value: string
     event?: Event
+    source: ChangeSource
     waitUntil: (promise: Promise<unknown>) => void
   }>
 }
@@ -2307,6 +2313,11 @@ declare global {
     >
     "ui-dialog-shortcut": UiPartElement<typeof dialog, "shortcut", "shortcut">
     "ui-dialog-backdrop": UiPartElement<typeof dialog, "backdrop">
+    "ui-dialog-viewport": UiPartElement<
+      typeof dialog,
+      "viewport",
+      "keepMounted"
+    >
     "ui-dialog-content": UiPartElement<
       typeof dialog,
       "content",
@@ -2499,6 +2510,7 @@ declare global {
     "ui-menu-separator": UiPartElement<typeof menu, "separator">
     "ui-menu-shortcut": UiPartElement<typeof menu, "shortcut">
     "ui-menu-item-icon": UiPartElement<typeof menu, "item-icon", "mirror">
+    "ui-menu-arrow": UiPartElement<typeof menu, "arrow">
     "ui-meter-track": UiPartElement<typeof meter, "track">
     "ui-meter-indicator": UiPartElement<typeof meter, "indicator">
     "ui-meter-label": UiPartElement<typeof meter, "label">
@@ -2581,6 +2593,7 @@ declare global {
     "ui-toast": UiPartElement<typeof toastRegion, "root">
     "ui-toast-title": UiPartElement<typeof toastRegion, "title">
     "ui-toast-description": UiPartElement<typeof toastRegion, "description">
+    "ui-toast-progress": UiPartElement<typeof toastRegion, "progress">
     "ui-toast-action": UiPartElement<
       typeof toastRegion,
       "action",
@@ -2710,6 +2723,11 @@ declare global {
     "ui-select-group-label": UiPartElement<typeof select, "group-label">
     "ui-select-separator": UiPartElement<typeof select, "separator">
     "ui-select-arrow": UiPartElement<typeof select, "arrow">
+    "ui-select-scroll-up-arrow": UiPartElement<typeof select, "scroll-up-arrow">
+    "ui-select-scroll-down-arrow": UiPartElement<
+      typeof select,
+      "scroll-down-arrow"
+    >
     "ui-color-picker-area": UiPartElement<typeof colorPicker, "area", "x" | "y">
     "ui-color-picker-area-thumb": UiPartElement<
       typeof colorPicker,
@@ -2856,7 +2874,7 @@ declare global {
     "ui-trigger-menu-item": UiPartElement<
       typeof triggerMenu,
       "item",
-      "value" | "label" | "keywords" | "disabled",
+      "value" | "label" | "keywords" | "disabled" | "index",
       never,
       {}
     >

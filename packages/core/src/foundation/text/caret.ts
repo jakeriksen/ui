@@ -1,4 +1,5 @@
 import { trusted } from "../kernel/trusted"
+import { activeElement } from "../platform/platform"
 import type { EditorChange, TextEditorAdapter, TextRange } from "./text-editor"
 
 type TextField = HTMLInputElement | HTMLTextAreaElement
@@ -159,7 +160,7 @@ function textDiff(before: string, after: string) {
 // included. `execCommand` is the only path all three engines can undo; where
 // it's refused, setRangeText is the fallback.
 function insertText(field: TextField, range: TextRange, text: string) {
-  if (field.ownerDocument.activeElement !== field) {
+  if (activeElement(field.ownerDocument) !== field) {
     field.focus({ preventScroll: true })
   }
   field.setSelectionRange(range.start, range.end)
@@ -200,7 +201,7 @@ function textFieldAdapter(field: TextField) {
 
   const emit = (change: EditorChange) =>
     listeners.forEach((listener) => listener(change))
-  const focused = () => field.ownerDocument.activeElement === field
+  const focused = () => activeElement(field.ownerDocument) === field
 
   // During a composition the text from before it stays, so compositionend
   // reports the whole commit: Chrome fires no input after it.
