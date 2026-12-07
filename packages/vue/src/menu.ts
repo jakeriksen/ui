@@ -22,6 +22,7 @@ import {
 } from "@ui-sdk/core/menu"
 import type { Side } from "@ui-sdk/core"
 import {
+  menuArrow,
   menuCheckable,
   menuContextTrigger,
   menuItemIcons,
@@ -182,12 +183,11 @@ const Menu = /* @__PURE__ */ renderless(
         const children = slots.default?.() ?? []
         // A data menu renders its content, unless the app placed a MenuContent:
         // in the markup, or inside a component of its own.
-        const own = !props.items || placed() || hasChild(children, MenuContent)
         return [
           children,
           props.items &&
-            !own &&
-            h(NotPlaced, () =>
+            !hasChild(children, MenuContent) &&
+            h(NotPlaced, { placed }, () =>
               h(MenuContent, null, () => h(MenuItems, { items: props.items! }))
             ),
         ]
@@ -579,6 +579,24 @@ const MenuItemIcon = /* @__PURE__ */ defineItemIcon(
 )
 
 /**
+ * An arrow on the content's edge that points at the trigger.
+ * @experimental
+ */
+const MenuArrow = /* @__PURE__ */ withElement(
+  "div",
+  /* @__PURE__ */ defineComponent({
+    name: "MenuArrow",
+    inheritAttrs: false,
+    slots: Object as PartSlots<typeof menuPrimitive, "arrow">,
+    setup() {
+      const menu = useMenu()
+      menu.instance.use(menuArrow)
+      return usePart(menu, "arrow")
+    },
+  })
+)
+
+/**
  * A group of items, named by its `MenuGroupLabel`.
  * @stable
  */
@@ -792,6 +810,7 @@ const MenuItems = /* @__PURE__ */ renderless(
 export { createMenuController } from "@ui-sdk/core/menu"
 export type {
   MenuApi,
+  MenuArrowState,
   MenuCheckboxItemProps,
   MenuCheckboxItemState,
   MenuActionDetails,
@@ -830,6 +849,7 @@ export type {
 
 export {
   Menu,
+  MenuArrow,
   MenuCheckboxItem,
   MenuContent,
   MenuContextTrigger,

@@ -908,6 +908,9 @@ function inheritedPortal(el: Element) {
 // popup moves to a portal.
 const partOwners = new WeakMap<Element, OwnerElement>()
 
+// Whether `el` is a part element that `owner` registered.
+const isPartOf = (el: Element, owner: Element) => partOwners.get(el) === owner
+
 // Each part element's part, so a part inside it can take its props.
 const slotParts = new WeakMap<Element, Part>()
 
@@ -2811,6 +2814,7 @@ export {
   inDragPreview,
   inheritedPortal,
   instanceOf,
+  isPartOf,
   type Kinds,
   providePartAttributes,
   ownButton,

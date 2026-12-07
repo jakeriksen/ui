@@ -25,6 +25,7 @@ export {
   comboboxValue,
 } from "./components/combobox/combobox-parts"
 export {
+  menuArrow,
   menuCheckable,
   menuContextTrigger,
   menuItemIcons,
@@ -48,6 +49,7 @@ export {
   tooltipArrow,
   tooltipShortcut,
 } from "./components/tooltip/tooltip-parts"
+export { toastProgress } from "./components/toast/toast-parts"
 export { toasterInternals, type Toaster } from "./components/toast/toaster"
 export {
   checkFieldOutside,

@@ -829,6 +829,32 @@ test.describe("nested popovers", () => {
   })
 })
 
+// Without a trigger, only where the nested popover renders in the app ties it
+// to its parent. The portal project renders the parent into a container too.
+for (const [name, options] of [
+  ["", {}],
+  [" in a container", { "nested-container": "" }],
+  [
+    " rendered by a component, in a container",
+    { "nested-container": "", "nested-panel": "" },
+  ],
+] as const) {
+  test(`using a nested popover without a trigger${name} keeps both open`, async ({
+    open,
+    page,
+  }) => {
+    await open("popover", { nested: "", "nested-untriggered": "", ...options })
+    await trigger(page).click()
+    await page.getByRole("button", { name: "More" }).click()
+    const nested = page.getByRole("dialog", { name: "More options" })
+    await expect(nested).toBeVisible()
+    await page.getByRole("button", { name: "Archive" }).click()
+    expect(await lastAction(page)).toBe("archive")
+    await expect(nested).toBeVisible()
+    await expect(dialog(page)).toBeVisible()
+  })
+}
+
 test.describe("a menu inside the popover", () => {
   const actions = (page: Page) => page.getByRole("button", { name: "Actions" })
   const menu = (page: Page) => page.getByRole("menu", { name: "Actions" })
@@ -1125,4 +1151,17 @@ test("inline content stays where it renders, and the page places it", async ({
   await page.keyboard.press("Escape")
   await expect(dialog(page)).toBeHidden()
   await expect(trigger(page)).toBeFocused()
+})
+
+test("a popover shown as a sheet renders no arrow, which would point at nothing", async ({
+  page,
+  open,
+}) => {
+  await open("popover", { presentation: "sheet" })
+  await trigger(page).click()
+  await expect(dialog(page)).toBeVisible()
+  await expect(dialog(page)).toHaveAttribute("data-presentation", "sheet")
+  await expect(
+    page.locator('.arrow, [data-slot="popover-arrow"]').first()
+  ).toBeHidden()
 })

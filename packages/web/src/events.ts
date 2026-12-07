@@ -2313,6 +2313,11 @@ declare global {
     >
     "ui-dialog-shortcut": UiPartElement<typeof dialog, "shortcut", "shortcut">
     "ui-dialog-backdrop": UiPartElement<typeof dialog, "backdrop">
+    "ui-dialog-viewport": UiPartElement<
+      typeof dialog,
+      "viewport",
+      "keepMounted"
+    >
     "ui-dialog-content": UiPartElement<
       typeof dialog,
       "content",
@@ -2505,6 +2510,7 @@ declare global {
     "ui-menu-separator": UiPartElement<typeof menu, "separator">
     "ui-menu-shortcut": UiPartElement<typeof menu, "shortcut">
     "ui-menu-item-icon": UiPartElement<typeof menu, "item-icon", "mirror">
+    "ui-menu-arrow": UiPartElement<typeof menu, "arrow">
     "ui-meter-track": UiPartElement<typeof meter, "track">
     "ui-meter-indicator": UiPartElement<typeof meter, "indicator">
     "ui-meter-label": UiPartElement<typeof meter, "label">
@@ -2587,6 +2593,7 @@ declare global {
     "ui-toast": UiPartElement<typeof toastRegion, "root">
     "ui-toast-title": UiPartElement<typeof toastRegion, "title">
     "ui-toast-description": UiPartElement<typeof toastRegion, "description">
+    "ui-toast-progress": UiPartElement<typeof toastRegion, "progress">
     "ui-toast-action": UiPartElement<
       typeof toastRegion,
       "action",
