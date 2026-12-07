@@ -997,7 +997,12 @@ function usePrimitive<P extends Primitive>(
   )
   const track = createTracker(instance, getLazyOwner)
   trackers.set(instance, track)
+  // Kept for a part outside the provider, like a trigger connected by a
+  // controller, with no provider of its own.
   const given = useContext(partAttributesOf(primitive))
+  if (given) {
+    givenAround.set(instance, given)
+  }
 
   const handle: PrimitiveHandle<P> = {
     primitive,
@@ -1316,6 +1321,7 @@ function scopeOf(primitive: Primitive) {
 }
 
 const partAttributes = new WeakMap<Primitive, Context<PartAttributes | null>>()
+const givenAround = new WeakMap<object, PartAttributes>()
 function partAttributesOf(primitive: Primitive) {
   let context = partAttributes.get(primitive)
   if (!context) {
@@ -1576,7 +1582,8 @@ function usePart<
       `The ${slot} part must be used inside its primitive's root.`
     )
   }
-  const given = useContext(partAttributesOf(primitive))
+  const given =
+    useContext(partAttributesOf(primitive)) ?? givenAround.get(owner.instance)
   if (given) {
     props = givenProps(given, slot, props) as typeof props
   }

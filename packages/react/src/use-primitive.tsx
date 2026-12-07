@@ -296,6 +296,17 @@ function usePrimitive<P extends Primitive>(
     return handle
   }, [instance])
 
+  // What a provider around the root gives its parts, kept for a part outside
+  // it, like a trigger connected by a controller, with no provider of its own.
+  const given = React.useContext(partAttributesOf(primitive))
+  React.useLayoutEffect(() => {
+    if (!given) {
+      return
+    }
+    givenAround.set(instance, given)
+    return () => void givenAround.delete(instance)
+  }, [instance, given])
+
   if (!preview) {
     return stable
   }
@@ -1019,6 +1030,7 @@ const partAttributes = new WeakMap<
   Primitive,
   React.Context<PartAttributes | null>
 >()
+const givenAround = new WeakMap<object, PartAttributes>()
 function partAttributesOf(primitive: Primitive) {
   let context = partAttributes.get(primitive)
   if (!context) {
@@ -1214,7 +1226,9 @@ function usePart<
       `The ${primitive.name} ${slot} part must be used inside its root.`
     )
   }
-  const given = React.useContext(partAttributesOf(primitive))
+  const given =
+    React.useContext(partAttributesOf(primitive)) ??
+    givenAround.get(owner.instance)
   if (given) {
     props = givenProps(given, slot, props) as typeof props
   }

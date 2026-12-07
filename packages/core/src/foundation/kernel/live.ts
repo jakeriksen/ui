@@ -494,7 +494,7 @@ function styleDeclarations(css: string) {
 const givenClasses = new WeakMap<HTMLElement, Map<string, Set<string>>>()
 const givenStyles = new WeakMap<
   HTMLElement,
-  Map<string, Map<string, [written: string, original: string]>>
+  Map<string, Map<string, [given: string, applied: string, original: string]>>
 >()
 
 // "a b", ["a", ["b", false]], { a: true } and the like, as class names.
@@ -602,17 +602,25 @@ function giveStyles(
   if (!before && !styles.length) {
     return
   }
-  const now = new Map<string, [string, string]>()
+  const now = new Map<string, [string, string, string]>()
   for (const [property, value] of styles) {
     const current = el.style.getPropertyValue(property)
     const last = before?.get(property)
-    now.set(property, [value, last && current === last[0] ? last[1] : current])
-    if (current !== value) {
-      el.style.setProperty(property, value)
+    const ours = !!last && current === last[1]
+    if (ours && last[0] === value) {
+      now.set(property, last)
+      continue
     }
+    el.style.setProperty(property, value)
+    // Read back, since the browser rewrites some values, like a hex color.
+    now.set(property, [
+      value,
+      el.style.getPropertyValue(property),
+      ours ? last[2] : current,
+    ])
   }
-  for (const [property, [written, original]] of before ?? []) {
-    if (!now.has(property) && el.style.getPropertyValue(property) === written) {
+  for (const [property, [, applied, original]] of before ?? []) {
+    if (!now.has(property) && el.style.getPropertyValue(property) === applied) {
       if (original) {
         el.style.setProperty(property, original)
       } else {

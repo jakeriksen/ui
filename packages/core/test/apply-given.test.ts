@@ -100,3 +100,17 @@ test("a declaration the author wrote comes back once it's no longer given", () =
   applyGiven(el, {}, "given")
   expect(el.style.color).toBe("blue")
 })
+
+test("a declaration the browser rewrites, like a hex color, still goes once it's no longer given", () => {
+  const el = element(`<div style="color: blue"></div>`)
+  applyGiven(
+    el,
+    { style: { color: "#ff0000", backgroundColor: "#00ff00" } },
+    "given"
+  )
+  expect(el.style.color).not.toBe("blue")
+  applyGiven(el, { style: { color: "#ff0000" } }, "given")
+  expect(el.style.backgroundColor).toBe("")
+  applyGiven(el, {}, "given")
+  expect(el.style.color).toBe("blue")
+})

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { button } from "@ui-sdk/core/button"
 import { calendar } from "@ui-sdk/core/calendar"
+import { createDialogController, dialog } from "@ui-sdk/core/dialog"
 import { tabs } from "@ui-sdk/core/tabs"
 import { render } from "@solidjs/web"
 import { createSignal, flush } from "solid-js"
@@ -12,6 +13,7 @@ import {
   CalendarWeekdays,
   CalendarWeeks,
 } from "../src/calendar"
+import { Dialog, DialogContent, DialogTrigger } from "../src/dialog"
 import { PartAttributesProvider } from "../src/primitive"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "../src/tabs"
 import type { JSX } from "@solidjs/web"
@@ -240,5 +242,33 @@ test("a provider inside the root reaches the rows a calendar writes itself", () 
   )
   expect(host!.querySelector("tbody tr")!.getAttribute("data-themed")).toBe(
     "week"
+  )
+})
+
+test("a trigger outside the provider takes what the provider around its root gives", async () => {
+  const controller = createDialogController()
+  mount(() => (
+    <>
+      <DialogTrigger controller={controller} class="mine">
+        Open
+      </DialogTrigger>
+      <PartAttributesProvider
+        primitive={dialog}
+        attributes={(slot, props) => ({
+          ...props,
+          class: [`themed-${slot}`, props.class],
+        })}
+      >
+        <Dialog controller={controller}>
+          <DialogContent>Content</DialogContent>
+        </Dialog>
+      </PartAttributesProvider>
+    </>
+  ))
+  // The trigger connects once its dialog has mounted.
+  await new Promise((resolve) => setTimeout(resolve))
+  flush()
+  expect(host!.querySelector("button")!.getAttribute("class")).toBe(
+    "themed-trigger mine"
   )
 })

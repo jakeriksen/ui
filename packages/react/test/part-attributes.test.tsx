@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { button } from "@ui-sdk/core/button"
 import { calendar } from "@ui-sdk/core/calendar"
+import { createDialogController, dialog } from "@ui-sdk/core/dialog"
 import { tabs } from "@ui-sdk/core/tabs"
 import * as React from "react"
 import { act } from "react"
@@ -9,6 +10,7 @@ import { renderToString } from "react-dom/server"
 import { afterEach, expect, test } from "vitest"
 import { Button } from "../src/button"
 import { Calendar, CalendarGrid } from "../src/calendar"
+import { Dialog, DialogContent, DialogTrigger } from "../src/dialog"
 import { PartAttributesProvider } from "../src/primitive"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "../src/tabs"
 
@@ -196,4 +198,29 @@ test("the elements the package writes inside a part get theirs too", () => {
   )
   expect(classOf("calendar-week")).toBe("c-week")
   expect(classOf("calendar-weekdays")).toBe("c-weekdays")
+})
+
+test("a trigger outside the provider takes what the provider around its root gives", () => {
+  const controller = createDialogController()
+  const host = mount(
+    <>
+      <DialogTrigger controller={controller} className="mine">
+        Open
+      </DialogTrigger>
+      <PartAttributesProvider
+        primitive={dialog}
+        attributes={(slot, props) => ({
+          ...props,
+          className: [`themed-${slot}`, props.className]
+            .filter(Boolean)
+            .join(" "),
+        })}
+      >
+        <Dialog controller={controller}>
+          <DialogContent>Content</DialogContent>
+        </Dialog>
+      </PartAttributesProvider>
+    </>
+  )
+  expect(host.querySelector("button")!.className).toBe("themed-trigger mine")
 })
