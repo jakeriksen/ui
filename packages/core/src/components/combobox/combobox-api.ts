@@ -64,6 +64,7 @@ import { watchers } from "../../foundation/kernel/watchers"
 import { elements } from "../../foundation/kernel/elements"
 import { deriveFromOptions } from "../../foundation/kernel/derive"
 import { keepsValueOnReset } from "../../foundation/forms/value"
+import { createTouchPress } from "../../foundation/focus/press-keeps-focus"
 
 // The create option's key in the highlight. Never a real item's.
 const CREATE = "\u0000create"
@@ -194,9 +195,9 @@ function comboboxApiBody(
   deriveOpen(context, ["highlighted", "focusInList"], (open) =>
     open ? undefined : { highlighted: null, focusInList: false }
   )
-  // A value from options shows its label in the same pass, and items that
-  // load after the value, like from a request, put its label in place of the
-  // raw value the input showed.
+  // A value from options shows its label in the same pass, and new items, like
+  // ones a request loads or that rename the value, put its label in place of
+  // the raw value or the old label the input showed.
   deriveFromOptions(context, ["query"], (synced, state, next) => {
     if (
       state.dirty ||
@@ -219,13 +220,18 @@ function comboboxApiBody(
       return
     }
     const first = listOf(state.value)[0]
-    if (
-      first === undefined ||
-      state.query !== itemKey(first, next.itemToValue)
-    ) {
+    if (first === undefined) {
       return
     }
-    return { query: initialQuery(next, first) }
+    const label = initialQuery(next, first, listbox.labelOf)
+    if (
+      label !== state.query &&
+      (state.query === itemKey(first, next.itemToValue) ||
+        state.query ===
+          initialQuery({ ...next, items: state.items }, first, listbox.labelOf))
+    ) {
+      return { query: label }
+    }
   })
   let openedBy: PopupOpener = "imperative"
   // A choice is setting the value, and sets the text itself with its own reason.
@@ -245,6 +251,8 @@ function comboboxApiBody(
   const inputElement = () => element("input")
   const anchorElement = () => element("chips") ?? element("input")
   const contentElement = () => popup.element() ?? element("content")
+  const touchPress = createTouchPress()
+  context.onDestroy(touchPress.cancel)
   const editable = () => {
     const state = store.get()
     return !isDisabled(state) && !state.readOnly
@@ -287,7 +295,7 @@ function comboboxApiBody(
     },
     skip: (key) => key.startsWith("\u0000"),
   })
-  const { change, toKey, listbox, selection, setValue } = listControl
+  const { change, toKey, listbox, selection, setValue, needsList } = listControl
 
   const maxReached = () => {
     const { multiple, maxSelected } = store.get()
@@ -629,8 +637,15 @@ function comboboxApiBody(
       input.value = store.get().query
     }
     const selected = selection.values()[0]
+    // An input in the popup searches instead of showing the value, unless a
+    // sheet moved it into its header.
+    const searches =
+      !!input &&
+      !!contentElement()?.contains(input) &&
+      !element("header")?.contains(input)
     if (
       !state.multiple &&
+      !searches &&
       text === "" &&
       selected !== undefined &&
       setValue(null, { reason: "input-change", event })
@@ -745,6 +760,7 @@ function comboboxApiBody(
       },
       presentation,
       contentElement,
+      touchPress,
       // Renders the items hidden once, so a value learns its label and icon from its item.
       prepare: () => store.get().prepared || store.set({ prepared: true }),
       popup,
@@ -956,12 +972,7 @@ function comboboxApiBody(
     }
     previousValue = value
     // Values whose items never mounted, like from a controller: mount them hidden so they say their labels.
-    if (
-      selection.needsItems(false) &&
-      !store.get().items &&
-      !options().itemToLabel &&
-      !store.get().prepared
-    ) {
+    if (!store.get().prepared && needsList()) {
       store.set({ prepared: true })
     }
     const shown = shownQuery

@@ -6,6 +6,8 @@ import {
   lastAction,
   opacityOf,
   recordDialogNamesAtFocus,
+  recordShownOutOfTopLayer,
+  shownOutOfTopLayer,
   slowTransitions,
   test,
   transitionedIn,
@@ -14,6 +16,9 @@ import {
   addScroller,
   addShadowButton,
   composingEscape,
+  emulateAndroidBack,
+  openCloseWatchers,
+  pressBack,
 } from "../fixtures/popup"
 
 // The trigger is a button that opens a dialog, following the WAI-ARIA dialog
@@ -430,6 +435,58 @@ test.describe("not dismissible", { tag: "@enhancement" }, () => {
     await expect(dialog(page)).toBeHidden()
     expect(await log(page)).toEqual([])
   })
+})
+
+test.describe("Android's back gesture", { tag: "@enhancement" }, () => {
+  test.beforeEach(async ({ browserName, page }) => {
+    test.skip(browserName !== "chromium", "CloseWatcher is in Chromium only.")
+    await emulateAndroidBack(page)
+  })
+
+  test("Back closes the popover and returns focus to the trigger", async ({
+    page,
+    open,
+  }) => {
+    await open("popover")
+    await openWithKeyboard(page)
+    await pressBack(page)
+    await expect(dialog(page)).toBeHidden()
+    await expect(trigger(page)).toBeFocused()
+  })
+
+  test("a popover closed another way leaves Back to the page", async ({
+    page,
+    open,
+  }) => {
+    await open("popover")
+    await openWithKeyboard(page)
+    expect(await openCloseWatchers(page)).toBe(1)
+    await page.keyboard.press("Escape")
+    await expect(dialog(page)).toBeHidden()
+    expect(await openCloseWatchers(page)).toBe(0)
+  })
+
+  for (const [cancelable, title] of [
+    [true, "with a user activation to spend, it keeps Back too"],
+    [false, "without one, the next Back goes to the page"],
+  ] as const) {
+    test(`Back reports an attempt and keeps a popover that isn't dismissible open; ${title}`, async ({
+      page,
+      open,
+    }) => {
+      await open("popover", { dismissible: "false" })
+      await trigger(page).click()
+      await expect(dialog(page)).toBeVisible()
+      await pressBack(page, { cancelable })
+      await expect(dialog(page)).toBeVisible()
+      expect(
+        await page.evaluate(
+          () => (window as unknown as { __popoverLog: string[] }).__popoverLog
+        )
+      ).toEqual(["attempt:back"])
+      expect(await openCloseWatchers(page)).toBe(cancelable ? 1 : 0)
+    })
+  }
 })
 
 test.describe("modal", () => {
@@ -872,6 +929,24 @@ test.describe("animation", () => {
       page.locator('[role="dialog"][data-ending-style]')
     ).toHaveCount(1)
     await expect(page.getByRole("dialog")).toHaveCount(0)
+  })
+
+  test("a class that sets display doesn't show the popup again as its exit animation ends", async ({
+    page,
+  }) => {
+    await page.addStyleTag({
+      content:
+        '@keyframes fade-out { to { opacity: 0 } } [data-slot="popover-content"], .popup { display: flex } :is([data-slot="popover-content"], .popup)[data-ending-style] { animation: fade-out 300ms }',
+    })
+    await recordShownOutOfTopLayer(page)
+    await trigger(page).click()
+    await expect(dialog(page)).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(
+      page.locator('[role="dialog"][data-ending-style]')
+    ).toHaveCount(1)
+    await expect(dialog(page)).toBeHidden()
+    expect(await shownOutOfTopLayer(page)).toEqual([])
   })
 
   test("exit keyframes keyed on data-closed play before the popup unmounts", async ({

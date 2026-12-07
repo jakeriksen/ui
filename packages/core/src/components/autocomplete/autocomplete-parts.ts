@@ -36,6 +36,7 @@ import {
 import { flagWhileBound } from "../../foundation/kernel/bound-keys"
 import {
   inputState,
+  leaveField,
   listContentPart,
   listId,
   listPart,
@@ -157,28 +158,7 @@ const autocompleteSlots = (
           api.internal.show({ event, by: "keyboard", reason: "trigger-focus" })
         }
       },
-      focusout(event, { api, store }) {
-        const next = event.relatedTarget as Node | null
-        if (!store.get().open) {
-          return
-        }
-        // A sheet stays open when the keyboard goes away, with what was typed.
-        if (!next && store.get().presentation === "sheet") {
-          return
-        }
-        if (
-          next &&
-          (api.internal.ownsElement(next) ||
-            api.internal.contentElement()?.contains(next))
-        ) {
-          return
-        }
-        // Focus leaving the page, like to another window, is the layer's to decide.
-        if (!next && !document.hasFocus()) {
-          return
-        }
-        api.internal.hide({ reason: "focus-out", event })
-      },
+      focusout: leaveField,
     },
     // A press on the field reopens suggestions that open on focus, like after Escape closed them.
     press({ api, store }, event) {
@@ -226,11 +206,14 @@ const autocompleteSlots = (
     }),
     on: pressKeepsFocus,
     press({ api, store }, event) {
-      api.internal.inputElement()?.focus({ preventScroll: true })
+      const input = api.internal.inputElement()
       if (store.get().open) {
+        input?.focus({ preventScroll: true })
         api.internal.hide({ reason: "trigger-press", event })
       } else {
+        // Open before focusing, or suggestions that open on focus would open and this press close them.
         api.internal.show({ event, by: "pointer", reason: "trigger-press" })
+        input?.focus({ preventScroll: true })
       }
     },
   }),

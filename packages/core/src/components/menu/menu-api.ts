@@ -1,4 +1,4 @@
-import { type Layer } from "../../foundation/platform/layers"
+import { escapesLayerAbove, type Layer } from "../../foundation/platform/layers"
 import type { MenubarApi } from "../menubar/menubar"
 import type { ButtonElement } from "../../foundation/platform/button"
 import { isRTL } from "../../foundation/platform/env"
@@ -1258,10 +1258,16 @@ function menuApiBody(
         }
         return
       case "Escape": {
-        event.preventDefault()
         // A submenu the pointer opened leaves focus on its trigger here, and it
         // closes first, as it does with focus inside it.
         const child = openChild()
+        const layer = child ? child.internal.layer() : popup.layer()
+        // A layer above, like a dialog an item opened before focus moved into
+        // it, takes the key once it reaches the document.
+        if (escapesLayerAbove(layer?.order ?? 0, target.ownerDocument)) {
+          return
+        }
+        event.preventDefault()
         if (child) {
           child.hide({ reason: "escape-key", event, focus: false })
           return
@@ -1293,31 +1299,17 @@ function menuApiBody(
           }
           typeahead.reset()
         }
-        if (
-          !current ||
-          current.disabled() ||
-          current.openSubmenu ||
-          current.el.matches("a[href]")
-        ) {
-          event.preventDefault()
-          if (!current || current.disabled()) {
-            return
-          }
-          const el = current.el
-          if (current.openSubmenu) {
-            current.openSubmenu("first", "trigger-press", event)
-          }
-          // Links follow themselves, so routers, targets and modifier handling all
-          // work. The click activates the item like a pointer press, and reports the key.
-          else {
-            withSource(sourceOf(event), () => el.click())
-          }
+        event.preventDefault()
+        if (!current || current.disabled()) {
           return
         }
-        // Activates before preventing the key's default, so `event.preventDefault()`
-        // in `onSelect` can still keep the menu open.
-        current.activate(event)
-        event.preventDefault()
+        if (current.openSubmenu) {
+          current.openSubmenu("first", "trigger-press", event)
+          return
+        }
+        // Items activate through a click, as buttons and links do for these keys, so
+        // the item's click handler runs and a link follows itself. The click reports the key.
+        withSource(sourceOf(event), () => current.el.click())
         return
       }
     }

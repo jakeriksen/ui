@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test"
 import { expect, lastAction, test } from "../fixtures"
 import { dialogPatternsFixture as f } from "../fixtures/dialog"
+import { emulateAndroidBack, pressBack } from "../fixtures/popup"
 
 // Patterns people rebuild on top of dialogs, built in: opening from a menu
 // item, keyboard shortcuts, a dirty form that refuses to close, async
@@ -314,6 +315,66 @@ test.describe("overlays from other code", { tag: "@enhancement" }, () => {
   })
 })
 
+test.describe("a menu item that asks first", { tag: "@enhancement" }, () => {
+  test("Escape closes the alert dialog it opened before focus reaches it, and the menu waits for the answer", async ({
+    page,
+  }) => {
+    const alert = page.getByRole("alertdialog", { name: f.discard.title })
+    await page.getByRole("button", { name: f.discard.menu }).focus()
+    await page.keyboard.press("Enter")
+    await expect(
+      page.getByRole("menuitem", { name: f.discard.item })
+    ).toBeFocused()
+    // Escape as the alert dialog shows, while its initial focus is held back,
+    // before the page turns inert a paint later.
+    await page.evaluate(() => {
+      const focus = HTMLElement.prototype.focus
+      HTMLElement.prototype.focus = function (options) {
+        if (!this.closest('[role="alertdialog"]')) {
+          focus.call(this, options)
+        }
+      }
+      const observer = new MutationObserver(() => {
+        const shown = document.querySelector('[role="alertdialog"][data-open]')
+        if (!shown) {
+          return
+        }
+        observer.disconnect()
+        const target = window as unknown as { __escapedOn?: string }
+        target.__escapedOn = document.activeElement?.getAttribute("role") ?? ""
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+        HTMLElement.prototype.focus = focus
+      })
+      observer.observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+      })
+    })
+    await page.keyboard.press("Enter")
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (window as unknown as { __escapedOn?: string }).__escapedOn
+        )
+      )
+      .toBe("menuitem")
+    await expect(alert).toHaveCount(0)
+    expect(await changes(page)).toEqual([
+      "draft:true:trigger-press",
+      "discard:true:imperative",
+      "discard:false:escape-key",
+      "draft:false:item-press",
+    ])
+  })
+})
+
 test.describe("async actions", { tag: "@enhancement" }, () => {
   test("keep the alert dialog open and pending, then close with reason action", async ({
     page,
@@ -400,43 +461,17 @@ test.describe(
 )
 
 test.describe("Android's back gesture", { tag: "@enhancement" }, () => {
-  test.use({
-    userAgent:
-      "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36",
-  })
-
   test("closes the topmost dialog with reason back", async ({
     page,
     browserName,
     open,
   }) => {
     test.skip(browserName !== "chromium", "CloseWatcher is in Chromium only.")
-    // Keep each close watcher the dialog creates, to send it a close request.
-    await page.addInitScript(() => {
-      const Native = (
-        window as unknown as { CloseWatcher: new () => EventTarget }
-      ).CloseWatcher
-      const watchers: EventTarget[] = []
-      ;(window as unknown as { __watchers: EventTarget[] }).__watchers =
-        watchers
-      ;(window as unknown as { CloseWatcher: unknown }).CloseWatcher =
-        class extends Native {
-          constructor() {
-            super()
-            watchers.push(this)
-          }
-        }
-    })
+    await emulateAndroidBack(page)
     await open("dialog-patterns")
     await renameTrigger(page).click()
     await expect(nameField(page)).toBeFocused()
-    await page.evaluate(() =>
-      (
-        window as unknown as { __watchers: { requestClose: () => void }[] }
-      ).__watchers
-        .at(-1)!
-        .requestClose()
-    )
+    await pressBack(page)
     await expect(rename(page)).toHaveCount(0)
     expect(await changes(page)).toEqual([
       "rename:true:trigger-press",
