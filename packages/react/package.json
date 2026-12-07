@@ -380,7 +380,7 @@
     }
   },
   "scripts": {
-    "build": "node ../../scripts/build/build-package.mjs --use-client --server primitive.ts --server render-element.ts",
+    "build": "node ../../scripts/build/build-package.mjs --use-client --server agent.ts --server primitive.ts --server render-element.ts",
     "prepack": "cp ../../LICENSE LICENSE",
     "typecheck": "node ../../scripts/tsgo.mjs --noEmit && node ../../scripts/tsgo.mjs --noEmit -p tsconfig.test.json",
     "test": "vitest run"

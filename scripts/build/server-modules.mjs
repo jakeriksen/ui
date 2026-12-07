@@ -3,13 +3,16 @@ import { readFileSync, readdirSync } from "node:fs"
 import path from "node:path"
 
 const directive = '"use client";'
+const serverExports =
+  /export \{[^}]*?\b(renderElement|agentTools|createAgent|registerTools)\b/
 
 /**
  * Checks a React package's build for Server Components: every module starts
  * with "use client" but `serverModules`, which must not, and each public
  * entry built from a server module imports under the `react-server`
  * condition, from `dist`, like a Server Component's bundler would. An entry
- * that exports `renderElement` must return an element from it there.
+ * that exports `renderElement` or the agent entry's functions is a server
+ * module, and `renderElement` must return an element there.
  */
 function findServerModuleProblems({ packageDir, outDir, serverModules }) {
   const problems = []
@@ -41,13 +44,11 @@ function findServerModuleProblems({ packageDir, outDir, serverModules }) {
       problems.push(`${file} doesn't start with "use client".`)
     }
     // Under "use client" an entry's re-export becomes a client reference too.
-    if (
-      client &&
-      entryFiles.has(file) &&
-      /export \{[^}]*\brenderElement\b/.test(code)
-    ) {
+    const serverExport =
+      client && entryFiles.has(file) && serverExports.exec(code)
+    if (serverExport) {
       problems.push(
-        `${file} exports renderElement under "use client", so a Server Component can't call it.`
+        `${file} exports ${serverExport[1]} under "use client", so the server gets a client reference in its place.`
       )
     }
   }
