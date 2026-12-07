@@ -82,6 +82,7 @@ export { bindFieldName, type FieldName, listName } from "./field-name"
 export {
   bindListContent,
   inputState,
+  leaveField,
   listContentPart,
   listId,
   listPart,
@@ -98,6 +99,12 @@ export {
   opensIntoList,
 } from "./listbox-search"
 export { type ListSelectAllState, selectAllFeature } from "./listbox-select-all"
+export {
+  activateOption,
+  createListControl,
+  initialListControlState,
+  syncListControlState,
+} from "./listbox-control"
 export {
   createValueSelection,
   formatLabels,

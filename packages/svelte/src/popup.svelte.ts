@@ -1,4 +1,4 @@
-import { portalTarget } from "@ui-sdk/core/renderer"
+import { portalTarget, renderedAt } from "@ui-sdk/core/renderer"
 import { getContext, setContext } from "svelte"
 import type { PopupContainer, Portal } from "./use-primitive.svelte"
 
@@ -27,6 +27,7 @@ function keepShown(event: Event) {
   if (!host || host.matches(":popover-open")) {
     return
   }
+  ;(event.currentTarget as HTMLElement).removeAttribute("hidden")
   try {
     host.showPopover()
   } catch {}
@@ -53,6 +54,7 @@ function portalTo(container: () => PopupContainer | false) {
     const home = el.ownerDocument.createComment("")
     el.before(home)
     target.append(el)
+    renderedAt(el, () => home)
     return () => {
       if (home.isConnected) {
         home.before(el)

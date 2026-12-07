@@ -10,6 +10,8 @@ import type {
   DialogShortcutState,
   DialogTriggerProps,
   DialogTriggerState,
+  DialogViewportProps,
+  DialogViewportState,
 } from "@ui-sdk/core/dialog"
 import type { JSX } from "@solidjs/web"
 import {
@@ -37,6 +39,7 @@ import {
   providePrimitive,
   renderStatic,
   rootScope,
+  useNearest,
   usePart,
   usePrimitive,
   type PartProps,
@@ -81,6 +84,8 @@ function createDialogParts(
   const Context = createContext<DialogContextValue | null>(null)
   // Where the popup renders. Set on the root or the content.
   const ContainerContext = createContext<() => PopupContainer>(noContainer)
+  // The dialog of the viewport the app placed, whose content renders inside as it is.
+  const ViewportContext = createContext<DialogContextValue | null>(null)
 
   function useDialog() {
     const context = useContext(Context)
@@ -191,13 +196,31 @@ function createDialogParts(
     return popupPart(useDialog(), "backdrop", () => ({}), props, target)
   }
 
+  function Viewport(
+    props: PartProps<"div", DialogViewportState> & DialogViewportProps
+  ) {
+    const dialog = useDialog()
+    const target = usePopupContainer(useContext(ContainerContext))
+    const viewport = () => ({ placed: true, keepMounted: props.keepMounted })
+    const rest = omit(props, "keepMounted")
+    return (
+      <ViewportContext value={dialog}>
+        {popupPart(dialog, "viewport", viewport, rest, target)}
+      </ViewportContext>
+    )
+  }
+
   function Content<Payload = unknown>(props: ContentPartProps<Payload>) {
+    const dialog = useDialog()
+    const placed = useContext(ViewportContext) === dialog
     const target = resolvePopupContainer(props, useContext(ContainerContext))
     const content = () => ({
       initialFocus: props.initialFocus,
       finalFocus: props.finalFocus,
       keepMounted: props.keepMounted,
       inline: props.inline,
+      // Core warns that it does nothing in a viewport.
+      container: placed ? props.container : undefined,
     })
     const rest = omit(
       props,
@@ -208,19 +231,32 @@ function createDialogParts(
       "container"
     )
     return popupPart(
-      useDialog(),
+      dialog,
       "content",
       content,
       rest,
       target,
-      viewport,
-      () => props.inline
+      placed ? undefined : viewport,
+      () => placed || props.inline
     )
   }
 
-  function Shortcut(props: ShortcutPartProps) {
+  return {
+    Root,
+    Trigger,
+    Backdrop,
+    Viewport,
+    Content,
+    Title: parts.Title,
+    Description: parts.Description,
+    Close: parts.Close,
+  }
+}
+
+function createDialogShortcut(primitive: typeof dialogPrimitive, name: string) {
+  return function Shortcut(props: ShortcutPartProps) {
     const trigger = useContext(TriggerContext)
-    const context = useContext(Context)
+    const context = useNearest(primitive)
     if (!context && !trigger) {
       throw new Error(`${name} parts must be used inside <${name}>.`)
     }
@@ -240,17 +276,6 @@ function createDialogParts(
       </Show>
     )
   }
-
-  return {
-    Root,
-    Trigger,
-    Backdrop,
-    Content,
-    Title: parts.Title,
-    Description: parts.Description,
-    Close: parts.Close,
-    Shortcut,
-  }
 }
 
-export { createDialogParts, type TriggerPartProps }
+export { createDialogParts, createDialogShortcut, type TriggerPartProps }

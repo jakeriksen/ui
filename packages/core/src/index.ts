@@ -38,6 +38,7 @@ export type { Listener, Store } from "./foundation/kernel/store"
 export type { ActionDetails } from "./foundation/kernel/action"
 export { isComposing } from "./foundation/kernel/events"
 export { isRTL } from "./foundation/platform/env"
+export { matchesSheet } from "./foundation/popups/presentation"
 export {
   bindAvoidKeyboard,
   bindViewport,
@@ -206,6 +207,7 @@ export {
   type MoveOptions,
   type MovePoint,
   type MoveReason,
+  type SnapGuide,
 } from "./foundation/direct-manipulation/move"
 export {
   createResize,
@@ -233,6 +235,7 @@ export {
   type CanvasRect,
   type Viewport,
   type ViewportOptions,
+  type ViewportPadding,
   type ViewportReason,
 } from "./foundation/canvas/viewport"
 export {

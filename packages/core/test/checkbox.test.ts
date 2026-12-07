@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, test, vi } from "vitest"
 import { checkbox, checkboxGroup } from "../src/components/checkbox/checkbox"
-import { bind } from "../src/foundation/kernel/part"
+import { switchPrimitive } from "../src/components/switch/switch"
+import { attrs, bind } from "../src/foundation/kernel/part"
 
 // Stands in for a checkbox element at a place in the document.
 function fakeElement(position: number) {
@@ -82,6 +83,38 @@ describe("checkbox group", () => {
     document.body.replaceChildren()
   })
 
+  test("a parent's restored state leaves the group's value alone", () => {
+    const group = checkboxGroup({
+      id: "g",
+      allValues: ["a", "b"],
+      defaultValue: ["a"],
+    })
+    const parent = checkbox({ id: "p", parent: true, group: () => group.api })
+    parent.api.internal.restore("indeterminate")
+    expect(group.api.getValue()).toEqual(["a"])
+    parent.api.internal.restore("false")
+    expect(group.api.getValue()).toEqual(["a"])
+  })
+
+  test("a parent's check-all drops values outside allValues, as uncheck-all does, but keeps disabled ones", async () => {
+    const group = checkboxGroup({
+      id: "g",
+      allValues: ["b", "c"],
+      defaultValue: ["a", "locked"],
+    })
+    group.api.register("b", fakeElement(1), () => false)
+    group.api.register("c", fakeElement(2), () => false)
+    group.api.register("locked", fakeElement(3), () => true)
+    await flush()
+    const parent = checkbox({ id: "p", parent: true, group: () => group.api })
+    parent.api.toggle({ reason: "press" })
+    expect(group.api.getValue()).toEqual(["b", "c", "locked"])
+    expect(group.api.parentChecked()).toBe(true)
+    parent.api.toggle({ reason: "press" })
+    expect(group.api.getValue()).toEqual(["locked"])
+    expect(group.api.parentChecked()).toBe(false)
+  })
+
   test("a checkbox whose value changes counts under its new value", async () => {
     const group = checkboxGroup({
       id: "g",
@@ -116,5 +149,30 @@ describe("checkbox group debug", () => {
       "[ui-sdk] checkbox-group#g value: a (imperative"
     )
     log.mockRestore()
+  })
+})
+
+describe("tab stop", () => {
+  test("a checkbox writes a tabindex only on an element that takes no focus", () => {
+    const native = checkbox({ id: "native" })
+    bind(native.part("root"), document.createElement("button"))
+    expect(attrs(native.part("root")).tabindex).toBeUndefined()
+
+    const custom = checkbox({ id: "custom" })
+    bind(custom.part("root"), document.createElement("span"))
+    expect(attrs(custom.part("root")).tabindex).toBe("0")
+
+    custom.setOptions({ id: "custom", disabled: true })
+    expect(attrs(custom.part("root")).tabindex).toBeUndefined()
+  })
+
+  test("a switch writes a tabindex only on an element that takes no focus", () => {
+    const native = switchPrimitive({ id: "native" })
+    bind(native.part("root"), document.createElement("button"))
+    expect(attrs(native.part("root")).tabindex).toBeUndefined()
+
+    const custom = switchPrimitive({ id: "custom" })
+    bind(custom.part("root"), document.createElement("span"))
+    expect(attrs(custom.part("root")).tabindex).toBe("0")
   })
 })

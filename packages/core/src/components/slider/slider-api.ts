@@ -1,7 +1,10 @@
 // A slider's state and what it does: values, keys, drags and commits. The
 // parts and their attributes are in slider.ts, the pure decisions in slider-values.ts.
 import { orientationOf } from "../../foundation/focus/collection"
-import { createDragSession } from "../../foundation/drag-and-drop/pointer"
+import {
+  createDragSession,
+  swallowNextClick,
+} from "../../foundation/drag-and-drop/pointer"
 import { isRTL } from "../../foundation/platform/env"
 import {
   dispatchChange,
@@ -55,6 +58,7 @@ type State = {
   largeStep: number
   minStepsBetweenThumbs: number
   orientation: "horizontal" | "vertical"
+  thumbAlignment: "center" | "edge"
   disabled: boolean
   readOnly: boolean
   required: boolean
@@ -132,6 +136,10 @@ function settings(options: SliderOptions) {
     largeStep: options.largeStep ?? range.step * 10,
     minStepsBetweenThumbs: options.minStepsBetweenThumbs ?? 0,
     orientation: orientationOf(options.orientation, "horizontal"),
+    thumbAlignment:
+      options.thumbAlignment === "edge"
+        ? ("edge" as const)
+        : ("center" as const),
     disabled: !!options.disabled,
     readOnly: !!options.readOnly,
     required: !!options.required,
@@ -174,6 +182,7 @@ type Gesture = {
   start: number | number[]
   reason: SliderValueChangeReason
   event: Event | undefined
+  pointerId: number | undefined
 }
 
 function sliderApiBody(
@@ -190,7 +199,26 @@ function sliderApiBody(
     | undefined
 
   const range = () => rangeOf(store.get())
+
   const values = () => valuesOf(store.get().value)
+
+  // With edge alignment a thumb's center travels a thumb's size less than the
+  // track, so presses map onto that span and land under the pointer.
+  function travel(rect: DOMRect, vertical: boolean, thumb = element("thumb")) {
+    if (store.get().thumbAlignment !== "edge" || !thumb) {
+      return rect
+    }
+    const size = thumb.getBoundingClientRect()
+    const { left, top, width, height } = rect
+    return vertical
+      ? {
+          left,
+          width,
+          top: top + size.height / 2,
+          height: height - size.height,
+        }
+      : { top, height, left: left + size.width / 2, width: width - size.width }
+  }
 
   const formElement = () => {
     const root = element("root")
@@ -281,18 +309,23 @@ function sliderApiBody(
         if (!drags.accepts(event) || isLocked(store.get()) || gesture) {
           return
         }
-        const rect = (element("track") ?? control).getBoundingClientRect()
-        const rtl = isRTL(control)
         const vertical = store.get().orientation === "vertical"
-        const at = (x: number, y: number) =>
-          valueAt(fractionAlong({ x, y }, rect, { rtl, vertical }), range())
-        const pressedThumb = (event.target as Element).closest<HTMLElement>(
+        const pressed = (event.target as Element).closest<HTMLElement>(
           '[data-slot="slider-thumb"]'
         )
-        const thumb =
-          pressedThumb && control.contains(pressedThumb)
-            ? Number(pressedThumb.getAttribute("data-index") ?? 0)
-            : null
+        const pressedThumb =
+          pressed && control.contains(pressed) ? pressed : undefined
+        const thumb = pressedThumb
+          ? Number(pressedThumb.getAttribute("data-index") ?? 0)
+          : null
+        const rect = travel(
+          (element("track") ?? control).getBoundingClientRect(),
+          vertical,
+          pressedThumb
+        )
+        const rtl = isRTL(control)
+        const at = (x: number, y: number) =>
+          valueAt(fractionAlong({ x, y }, rect, { rtl, vertical }), range())
         // No text selection, and no native focus that would land elsewhere.
         event.preventDefault()
         const focused = api.internal.begin(
@@ -310,7 +343,7 @@ function sliderApiBody(
       // Starts a drag at a value: on a thumb, which keeps its offset from the
       // press and doesn't move, or on the track, which moves the nearest thumb
       // there. Returns the thumb that takes focus.
-      begin(pressed: number, thumb: number | null, event?: Event) {
+      begin(pressed: number, thumb: number | null, event?: PointerEvent) {
         const start = store.get().value
         let index: number | null
         let stack: number[]
@@ -331,7 +364,15 @@ function sliderApiBody(
           }
         }
         const focused = index ?? stack[0]
-        gesture = { index, stack, offset, start, reason: "track-press", event }
+        gesture = {
+          index,
+          stack,
+          offset,
+          start,
+          reason: "track-press",
+          event,
+          pointerId: event?.pointerId,
+        }
         store.set({ active: focused })
         return focused
       },
@@ -391,6 +432,24 @@ function sliderApiBody(
       keydown(event: KeyboardEvent, index: number, input: HTMLElement) {
         const state = store.get()
         if (isDisabled(state)) {
+          return
+        }
+        // Escape mid-drag puts the value back, and commits and clicks nothing. A
+        // drag the browser cancels still commits, so this isn't the drag's `cancelOnEscape`.
+        if (event.key === "Escape" && gesture) {
+          event.preventDefault()
+          event.stopPropagation()
+          const ended = gesture
+          gesture = undefined
+          drags.cancel()
+          swallowNextClick(input.ownerDocument, true, ended.pointerId)
+          store.set({ active: null })
+          setValues(
+            valuesOf(ended.start),
+            ended.reason,
+            ended.event,
+            ended.index
+          )
           return
         }
         const current = values()[index] ?? state.min

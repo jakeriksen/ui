@@ -44,8 +44,15 @@ import type {
 } from "../../foundation/kernel/primitive-types"
 import {
   selectSlots,
+  type selectArrow,
+  type selectClear,
+  type selectEmpty,
   type selectItemIcons,
+  type selectItemIndicator,
+  type selectItemText,
+  type selectSearch,
   type selectSelectAll,
+  type selectStatus,
 } from "./select-parts"
 import { initialSelectState, selectApi, syncSelectState } from "./select-api"
 import type { SelectGeneric } from "./select-generic"
@@ -262,8 +269,11 @@ type SelectEitherOptions<T, Multiple> = {
   ) => void
 } & (boolean extends Multiple ? unknown : never)
 
-/** The options of a select that don't depend on `multiple`. */
-type SelectSharedOptions<T> = PortalProps & {
+/**
+ * The options of a select that don't depend on `multiple`.
+ * @stable
+ */
+type SelectSharedOptions<T = string> = PortalProps & {
   /** Whether the list is open. Pass it to control it. */
   open?: boolean
   /**
@@ -661,7 +671,15 @@ const selectPrimitive = /* @__PURE__ */ definePrimitive({
 interface SelectPrimitive extends WithGeneric<
   WithFeatures<
     typeof selectPrimitive,
-    typeof selectSelectAll | typeof selectItemIcons
+    | typeof selectSelectAll
+    | typeof selectItemIcons
+    | typeof selectSearch
+    | typeof selectItemText
+    | typeof selectItemIndicator
+    | typeof selectEmpty
+    | typeof selectStatus
+    | typeof selectClear
+    | typeof selectArrow
   >,
   SelectGeneric
 > {}
@@ -702,6 +720,7 @@ export {
   type SelectPrimitive,
   type SelectQueryChangeReason,
   type SelectSelectAllState,
+  type SelectSharedOptions,
   type SelectStatusState,
   type SelectTriggerProps,
   type SelectTriggerState,

@@ -1,5 +1,9 @@
 import { dialog as dialogPrimitive } from "@ui-sdk/core/dialog"
-import { defineDialogParts } from "./dialog-parts"
+import {
+  defineDialogParts,
+  defineDialogRoot,
+  defineDialogShortcut,
+} from "./dialog-parts"
 import { sheetViewport } from "./popup"
 
 const dialogParts = defineDialogParts(dialogPrimitive, "Dialog", sheetViewport)
@@ -8,7 +12,11 @@ const dialogParts = defineDialogParts(dialogPrimitive, "Dialog", sheetViewport)
  * A window over the page that asks for the user's attention. Put its trigger, backdrop and content inside.
  * @stable
  */
-const Dialog = dialogParts.Root
+const Dialog = /* @__PURE__ */ defineDialogRoot(
+  dialogPrimitive,
+  "Dialog",
+  dialogParts.ContainerKey
+)
 /**
  * The button that opens the dialog. A trigger outside the dialog, like one per table row, connects through
  * `controller`.
@@ -20,6 +28,12 @@ const DialogTrigger = dialogParts.Trigger
  * @stable
  */
 const DialogBackdrop = dialogParts.Backdrop
+/**
+ * A full-screen element around the content, which goes into the top layer in its stead. It's optional: give it
+ * `overflow-y: auto` to scroll a dialog taller than the screen with its backdrop. A press on it is an outside press.
+ * @experimental
+ */
+const DialogViewport = dialogParts.Viewport
 /**
  * The dialog itself, named by its title and described by its description.
  * @stable
@@ -46,7 +60,10 @@ const DialogClose = dialogParts.Close
  * `aria-keyshortcuts`.
  * @stable
  */
-const DialogShortcut = dialogParts.Shortcut
+const DialogShortcut = /* @__PURE__ */ defineDialogShortcut(
+  dialogPrimitive,
+  "Dialog"
+)
 
 export { createDialogController } from "@ui-sdk/core/dialog"
 export type {
@@ -89,6 +106,8 @@ export type {
   DialogShortcutState,
   DialogTriggerProps,
   DialogTriggerState,
+  DialogViewportProps,
+  DialogViewportState,
 } from "@ui-sdk/core/dialog"
 // Alert Dialog has its own module, so an app with only alert dialogs doesn't
 // carry Dialog's presentation. `@ui-sdk/vue/dialog` still exports it.
@@ -102,4 +121,5 @@ export {
   DialogShortcut,
   DialogTitle,
   DialogTrigger,
+  DialogViewport,
 }

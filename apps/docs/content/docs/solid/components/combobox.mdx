@@ -223,6 +223,8 @@ const fruits = [
 
 Items can change while the list is open. Selection and highlight stay on their items; removing the highlighted item clears the highlight.
 
+With only `ComboboxItem` parts, Solid can't read their labels until they render. On the server the input shows the value's key, and once mounted the closed list stays in the page, hidden, so each item can give its label. For a server-rendered page, pass `items` or `itemToLabel`.
+
 ## Recent Items
 
 `emptyItems` supplies suggestions while the query is empty. Pair it with `items` for the full searchable collection. Render the list from `state.items` so it follows the active collection.
@@ -307,7 +309,7 @@ Use `allowCustomValue` when suggestions are optional, like a datalist. Unmatched
 
 ## Input in the Popup
 
-The input can live inside the popup, opened by a button showing the current value. The button then stays in the tab order. Anchor the content to it, clear the query when opening, and return focus to it after closing, as this example does.
+The input can live inside the popup, opened by a button showing the current value. The button then stays in the tab order, and deleting the search keeps the selection. Anchor the content to it, clear the query when opening, and return focus to it after closing, as this example does.
 
 <ComponentExample
   name="combobox/popup"

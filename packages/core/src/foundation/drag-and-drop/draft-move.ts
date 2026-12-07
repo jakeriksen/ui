@@ -7,10 +7,44 @@ import { keepFocus } from "../focus/keep-focus"
 import { focusables } from "../focus/tabbable"
 import { deriveState } from "../kernel/derive"
 import { settleDraft } from "../kernel/draft"
+import { on } from "../kernel/events"
 import type { Store } from "../kernel/store"
 
 // What ended a move: a pointer letting go, or a key.
 type DropReason = "drag" | "move-key"
+
+// Where focus is in an item: on it (-1), or on which of the elements inside
+// it that take focus, like its drag handle.
+function focusIn(item: HTMLElement | undefined) {
+  const active = item?.ownerDocument.activeElement
+  return item && active && item.contains(active)
+    ? [...item.querySelectorAll(focusables)].indexOf(active)
+    : undefined
+}
+
+// Puts focus back at `at` in the item once the framework has rendered it,
+// maybe as a new element.
+function refocus(item: () => HTMLElement | undefined, at: number) {
+  keepFocus(() => {
+    const el = item()
+    const target = el?.querySelectorAll<HTMLElement>(focusables)[at]
+    return target && !target.matches(":disabled") ? target : el
+  })
+}
+
+// A `move()` from a control in the item, like a Move up button, keeps focus
+// there as a keyboard drop does. It's read first: the change can move the item.
+function keepingFocus(
+  item: () => HTMLElement | undefined,
+  change: () => boolean
+) {
+  const at = focusIn(item())
+  const done = change()
+  if (done && at !== undefined) {
+    refocus(item, at)
+  }
+  return done
+}
 
 function createDraftMove<
   State extends object,
@@ -26,6 +60,8 @@ function createDraftMove<
   commit,
   say,
   element,
+  step,
+  onDestroy,
 }: {
   store: Store<State>
   // The state keys of the draft and of the value it commits.
@@ -46,38 +82,71 @@ function createDraftMove<
   // Tells screen readers the item dropped or went back, in the value it's shown in.
   say: (type: "drop" | "cancel", draft: Draft, shownValue: Value) => void
   element: (key: string) => HTMLElement | undefined
+  step?: (commit: () => void) => void
+  onDestroy: (cleanup: () => void) => void
 }) {
   const draft = () => store.get()[draftKey] as Draft | null
   const value = () => store.get()[valueKey] as Value
   // A dropped draft waits for its value without being held.
   let held = false
   let moved = false
-  // Where focus is in an item: on it (-1), or on which of the elements
-  // inside it that take focus, like its drag handle.
-  const focusIn = (key: string) => {
-    const item = element(key)
-    const active = item?.ownerDocument.activeElement
-    return item && active && item.contains(active)
-      ? [...item.querySelectorAll(focusables)].indexOf(active)
-      : undefined
-  }
   // Read when the item is picked up, since a drag can render it as a new element before it ends.
   let grabbedAt: number | undefined
-  const setDraft = (next: Draft | null) => {
+  let stopWatchingFocus: (() => void) | undefined
+  onDestroy(() => stopWatchingFocus?.())
+  const writeDraft = (next: Draft | null) => {
     if (next && !draft()) {
-      grabbedAt = focusIn(next.key)
+      grabbedAt = focusIn(element(next.key))
+    }
+    // A move the app ended by removing the item leaves its watcher behind.
+    if (!next || !draft()) {
+      stopWatchingFocus?.()
     }
     moved = !!next && !!draft()
     held = !!next
     store.set({ [draftKey]: next } as Partial<State>)
   }
+  // A write inside another, like the draft a drop clears, runs in its step.
+  let stepping = false
+  const inStep = (write: () => void) => {
+    if (!step || stepping) {
+      return write()
+    }
+    stepping = true
+    try {
+      step(write)
+    } finally {
+      stepping = false
+    }
+  }
+  const setDraft = (next: Draft | null) => inStep(() => writeDraft(next))
   // A framework that renders the item as a new element gets focus in the same place.
-  const focusLater = (key: string) => {
-    const at = focusIn(key) ?? grabbedAt ?? -1
-    keepFocus(() => {
-      const item = element(key)
-      return item?.querySelectorAll<HTMLElement>(focusables)[at] ?? item
-    })
+  const focusLater = (key: string) =>
+    refocus(() => element(key), focusIn(element(key)) ?? grabbedAt ?? -1)
+
+  // Focus landing outside an item the keyboard picked up puts it back, as Tab does.
+  function cancelWhenFocusLeaves(key: string) {
+    const doc = element(key)?.ownerDocument
+    if (!doc) {
+      return
+    }
+    stopWatchingFocus?.()
+    const off = on(
+      doc,
+      "focusin",
+      (event) => {
+        const item = element(key)
+        if (!item || !event.composedPath().includes(item)) {
+          stopWatchingFocus?.()
+          cancel(false)
+        }
+      },
+      { capture: true }
+    )
+    stopWatchingFocus = () => {
+      off()
+      stopWatchingFocus = undefined
+    }
   }
 
   deriveState({ store }, [draftKey], (state) => {
@@ -98,24 +167,28 @@ function createDraftMove<
       return
     }
     held = false
+    stopWatchingFocus?.()
     const before = value()
     const changed = !same(shown(current), before)
-    if (changed && !commit(current, { reason, event })) {
-      setDraft(null)
-      say("cancel", current, value())
-    } else {
+    inStep(() => {
+      if (changed && !commit(current, { reason, event })) {
+        writeDraft(null)
+        say("cancel", current, value())
+        return
+      }
       say("drop", current, shown(current))
-      // Keeps the draft until a controlled value's new value arrives.
+      // Keeps the draft until a controlled value's new value arrives. That
+      // renders in the owner's own update, so it skips `step`.
       if (!changed) {
-        setDraft(null)
+        writeDraft(null)
       } else {
         settleDraft(store, value, before, () => {
           if (draft()?.key === current.key) {
-            setDraft(null)
+            writeDraft(null)
           }
         })
       }
-    }
+    })
     if (!current.pointer) {
       focusLater(current.key)
     }
@@ -133,7 +206,16 @@ function createDraftMove<
     }
   }
 
-  return { draft, value, setDraft, focusLater, drop, cancel }
+  return {
+    draft,
+    value,
+    setDraft,
+    inStep,
+    focusLater,
+    cancelWhenFocusLeaves,
+    drop,
+    cancel,
+  }
 }
 
-export { createDraftMove }
+export { createDraftMove, keepingFocus }

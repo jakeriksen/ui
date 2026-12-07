@@ -24,6 +24,7 @@ import {
   present as isPresent,
   type PrimitiveSchema,
   releaseAttrs,
+  renderedAt,
   renderVersion,
   schemaOf,
   selectedKeys,
@@ -847,6 +848,9 @@ function inheritedPortal(el: Element) {
 // popup moves to a portal.
 const partOwners = new WeakMap<Element, OwnerElement>()
 
+// Whether `el` is a part element that `owner` registered.
+const isPartOf = (el: Element, owner: Element) => partOwners.get(el) === owner
+
 // Each part element's part, so a part inside it can take its props.
 const slotParts = new WeakMap<Element, Part>()
 
@@ -1350,8 +1354,14 @@ function defineRootElement<P extends Primitive>(
               }
               return this.#instance ? get(this.#instance.api) : undefined
             },
-            set(this: Owner, value: unknown) {
+            set(this: Owner, given: unknown) {
               wroteFromScript(this)
+              // A framework sets `value="a,b"` in a template as the property,
+              // so a list given as text reads as its attribute does.
+              const value =
+                typeof given === "string" && schema[name] === "list"
+                  ? parseAttribute("list", given)
+                  : given
               if (this.#instance && !this.#gone) {
                 this.#quietly(() => set(this.#instance!.api, value))
               } else {
@@ -1958,6 +1968,7 @@ function defineRootElement<P extends Primitive>(
         part.el.replaceWith(part.placeholder)
         target.appendChild(part.el)
         portals.set(part.el, target)
+        renderedAt(part.el, () => part.placeholder)
       }
 
       // An attribute the owner writes on itself is state, not an option, like a
@@ -2708,6 +2719,7 @@ export {
   inDragPreview,
   inheritedPortal,
   instanceOf,
+  isPartOf,
   type Kinds,
   ownButton,
   parseAttribute,

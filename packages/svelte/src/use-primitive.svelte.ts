@@ -171,17 +171,18 @@ const primitives = new WeakMap<object, Primitive>()
  * from its HTML. Part ids stay unprefixed, since some are keys, like saved
  * resizable layouts. Only a component's script can call `$props.id()`, and
  * only it matches between the server and the client, so the id is passed in.
- * @stable
+ * With `refuses`, a parent that kept its value through a change callback refused it.
  */
 function usePrimitive<P extends Primitive>(
   primitive: P,
-  options: () => OptionsOf<P> & { id: string }
+  options: () => OptionsOf<P> & { id: string },
+  refuses = true
 ) {
   const snapshot = createListSnapshots(primitive, memo)
   // The first options go into the constructor, since effects never run on the server.
   const first = untrack(() => snapshot(options())) as Record<string, unknown>
   const prefixed = `ui-sdk-${first.id}`
-  const bindable = trackBindable(primitive, first, options)
+  const bindable = trackBindable(primitive, first, options, refuses)
   const hasComplete = "onOpenChangeComplete" in schemaOf(primitive).options
   const removals: Promise<void>[] | undefined = hasComplete ? [] : undefined
   const resolve = (next: Record<string, unknown>) => {
@@ -804,6 +805,43 @@ function plainPart<State>(
   }
 }
 
+function useConnectedPart<P extends Primitive, S extends SlotName<P>>(
+  owner: () => PrimitiveHandle<P> | undefined,
+  name: S,
+  props: () => PropsOf<P, S>,
+  fallback: () => PartBinding<StateOf<P, S>>
+) {
+  const initial = untrack(owner)
+  let bound = $state<Part<P, S> | undefined>(
+    initial ? useHandlePart(() => owner() ?? initial, name, props) : undefined
+  )
+  if (!initial) {
+    $effect(() => {
+      const current = owner()
+      if (!current) {
+        bound = undefined
+        return
+      }
+      let part: Part<P, S> | undefined
+      const stop = $effect.root(() => {
+        part = useHandlePart(() => owner() ?? current, name, props)
+      })
+      bound = part
+      return () => {
+        stop()
+        bound = undefined
+      }
+    })
+  }
+  const active = () => (owner() && bound) || fallback()
+  return {
+    slot: (user: Record<string, unknown>) => active().slot(user),
+    get state() {
+      return active().state
+    },
+  }
+}
+
 /** The part with its attributes passed through `wrap`, like a control's merged with its field's. */
 function wrapPart<State>(
   part: PartBinding<State>,
@@ -856,6 +894,7 @@ export {
   primitives,
   type PrimitiveHandle,
   type SlotAttributes,
+  useConnectedPart,
   useHandlePart,
   usePrimitive,
   wrapPart,

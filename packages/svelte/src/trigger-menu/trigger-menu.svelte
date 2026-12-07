@@ -10,6 +10,7 @@ pass `editor`.
   import type { AsyncOptionsStatus } from "@ui-sdk/core/async-options"
   import {
     triggerMenu as triggerMenuPrimitive,
+    type ListHighlightDetails,
     type TextEditorAdapter,
     type TokenInsert,
     type TriggerDefinition,
@@ -20,6 +21,7 @@ pass `editor`.
     type TriggerMenuSelectDetails,
   } from "@ui-sdk/core/trigger-menu"
   import { getContext, setContext, type Snippet } from "svelte"
+  import { sameShape } from "../bindable.svelte"
   import { EditorKey, type EditorContext } from "../editor-context"
   import { provideInstance } from "../instance"
   import { useOwnPart } from "../own-part.svelte"
@@ -53,6 +55,7 @@ pass `editor`.
     onOpenChange,
     onOpenChangeComplete,
     onQueryChange,
+    onHighlight,
     onDismissAttempt,
     children,
   }: {
@@ -91,6 +94,8 @@ pass `editor`.
     onOpenChangeComplete?: (open: boolean) => void
     /** Runs when the text after the trigger changes. `details.argument` names the argument being typed. */
     onQueryChange?: (query: string, details: QueryDetails) => void
+    /** Runs when the highlight moves to another item. */
+    onHighlight?: (value: any, details: ListHighlightDetails) => void
     /** Runs when `dismissible` refused a dismissal made on purpose: Escape, an outside press or the screen reader's escape. Focus or the window leaving is refused without it. */
     onDismissAttempt?: (
       details: DismissAttemptDetails<TriggerMenuDismissReason>
@@ -118,14 +123,16 @@ pass `editor`.
     onSelect,
     pendingAnnouncement,
     onOpenChange: (next: boolean, details: OpenDetails) => {
-      // The callback runs first, so canceling there also keeps a bound `open` as it was.
+      // The callback runs first, so a cancel there keeps `open`, and a value the parent sets there wins.
+      const before = open
       onOpenChange?.(next, details)
-      if (!details.canceled) {
+      if (!details.canceled && sameShape(open, before)) {
         open = next
       }
     },
     onOpenChangeComplete,
     onQueryChange,
+    onHighlight,
     onDismissAttempt,
   }))
   useControllerEntry(() => controller, menu)

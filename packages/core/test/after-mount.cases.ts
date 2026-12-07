@@ -199,6 +199,7 @@ const cases: Case[] = [
       form: ["one", "two"],
       locale: ["en-US", "de-DE"],
       thumbInputId: ["volume", "level"],
+      thumbAlignment: ["center", "edge"],
     },
     skip: {
       format:
@@ -290,7 +291,10 @@ const cases: Case[] = [
       value: ["on", "yes"],
       form: ["one", "two"],
     },
-    skip: { group: "A group's controller, handed over like `controller`." },
+    skip: {
+      group: "A group's controller, handed over like `controller`.",
+      groupValue: "Its group's value, which only means something with `group`.",
+    },
   },
   {
     name: "checkbox group",
@@ -558,6 +562,7 @@ const cases: Case[] = [
     values: { pressed: [false, true], value: ["bold", "strong"] },
     skip: {
       group: "A group's controller, handed over like `controller`.",
+      groupValue: "Its group's value, which only means something with `group`.",
       toolbar: "A toolbar's controller, handed over like `controller`.",
     },
   },

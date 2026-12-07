@@ -22,6 +22,7 @@ import {
 import { onMounted, ref } from "vue"
 
 const controller = createDrawerController()
+const nestedController = createDrawerController()
 // The specs' hooks live on the window, which the server doesn't have.
 onMounted(() => exposeDrawerFixture(controller))
 
@@ -29,6 +30,7 @@ const options = drawerOptions()
 const parts = drawerParts()
 const action = ref("")
 const more = ref(false)
+const open = ref(false)
 </script>
 
 <template>
@@ -36,7 +38,8 @@ const more = ref(false)
     <button>Before</button>
     <Drawer
       :controller="controller"
-      v-bind="options"
+      v-bind="parts.controlled ? { ...options, open } : options"
+      @update:open="(next) => parts.controlled && (open = next)"
       @open-change="
         (open, details) => recordDrawer(`drawer:${open}:${details.reason}`)
       "
@@ -55,7 +58,7 @@ const more = ref(false)
         }}</DrawerDescription>
         <label v-if="parts.field" class="field">
           {{ drawerFixture.field }}
-          <input />
+          <input :autofocus="parts.autofocus" />
         </label>
         <ul
           v-if="parts.scroll"
@@ -77,11 +80,17 @@ const more = ref(false)
         </div>
         <Drawer
           v-if="parts.nested"
+          :controller="nestedController"
           @open-change="
             (open, details) => recordDrawer(`nested:${open}:${details.reason}`)
           "
         >
-          <DrawerTrigger>{{ drawerFixture.nested.trigger }}</DrawerTrigger>
+          <DrawerTrigger v-if="parts.nestedTrigger">{{
+            drawerFixture.nested.trigger
+          }}</DrawerTrigger>
+          <button v-else @click="nestedController.open()">
+            {{ drawerFixture.nested.trigger }}
+          </button>
           <DrawerBackdrop v-if="parts.backdrop" class="drawer-backdrop" />
           <DrawerContent class="drawer">
             <DrawerTitle class="title">{{
@@ -96,6 +105,9 @@ const more = ref(false)
     <output role="status" aria-label="Last action">{{ action }}</output>
     <button @click="controller.open()">{{ drawerFixture.controller }}</button>
     <button @click="action = 'page'">{{ drawerFixture.page }}</button>
+    <button v-if="parts.controlled" @click="open = true">
+      {{ drawerFixture.state }}
+    </button>
     <DrawerTrigger
       v-if="parts.shortcut"
       :controller="controller"

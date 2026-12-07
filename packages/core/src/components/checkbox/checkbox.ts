@@ -3,6 +3,7 @@ import type { CheckboxGroupApi, CheckedState } from "./checkbox-group"
 import { createController } from "../../foundation/kernel/controller"
 import { deriveFromOptions } from "../../foundation/kernel/derive"
 import { definePrimitive } from "../../foundation/kernel/primitive"
+import { setFromGroup } from "../../foundation/kernel/store"
 import type {
   Named,
   PrimitiveContext,
@@ -69,6 +70,9 @@ type CheckboxOptions = ToggleOptions<CheckedState> & {
 /** What adapters pass on top: the group a checkbox belongs to, found from context. */
 type CheckboxInternalOptions = CheckboxOptions & {
   group?: () => CheckboxGroupApi | undefined
+  // The group's controlled value as the renderer has it now, before the
+  // group's own options take it.
+  groupValue?: readonly string[]
 }
 
 /**
@@ -105,10 +109,16 @@ function fromGroup(options: CheckboxInternalOptions) {
     return undefined
   }
   const parent = !!options.parent
+  const value = options.groupValue
+  const key = options.value ?? "on"
   return {
     checked: (parent
-      ? group.parentChecked()
-      : group.checked(options.value ?? "on")) as CheckedState,
+      ? value
+        ? group.internal.parentCheckedIn(value)
+        : group.parentChecked()
+      : value
+        ? value.includes(key)
+        : group.checked(key)) as CheckedState,
     // A parent stands for the others, so it submits nothing.
     name: parent ? undefined : (options.name ?? group.name()),
     disabled: !!options.disabled || group.disabled(),
@@ -148,6 +158,10 @@ function checkboxApiBody(
       write(owner, checked, details) {
         // The group decides. Its value then decides this checkbox.
         const { reason, event } = details
+        // Each checkbox restores its own state, so a parent's would undo theirs.
+        if (reason === "restore" && isParent()) {
+          return false
+        }
         const forGroup = {
           reason: reason === "press" ? ("item-press" as const) : reason,
           event,
@@ -215,7 +229,7 @@ function checkboxApiBody(
             return
           }
           const { name, disabled, readOnly, form } = joined
-          store.set({
+          setFromGroup(store, {
             checked: isParent()
               ? owner.parentChecked()
               : owner.checked(store.get().value),
@@ -292,6 +306,7 @@ const checkboxPrimitive = /* @__PURE__ */ definePrimitive({
     parent: "boolean",
     // Internal: passed by renderers.
     group: "value",
+    groupValue: "list",
   },
   state: (options: CheckboxInternalOptions): CheckboxToggleState => {
     const group = fromGroup(options)

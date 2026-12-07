@@ -25,6 +25,7 @@ uiToastRegion
 ├── uiToast
 │   ├── uiToastTitle
 │   ├── uiToastDescription
+│   ├── uiToastProgress
 │   ├── uiToastAction
 │   └── uiToastClose
 └── uiToast
@@ -83,6 +84,33 @@ The examples below each call `createToaster()` for a queue of their own and pass
 
 `toast.success`, `.info`, `.warning`, `.error` and `.loading` set the toast's type, which the toast exposes as `data-type` for an icon or a color. Errors are announced right away and other types wait for a pause; set `priority` to change that. A loading toast stays until it's updated or dismissed.
 
+To show an icon for each type, put every type's icon in the toast and mark each with its type, like `data-show="success"`. Then hide the ones that don't match with one CSS rule, or use Tailwind's `not-in-data-[type=…]` variant:
+
+<StyleTabs>
+
+```css
+[data-slot="toast"]:not([data-type="success"]) [data-show="success"],
+[data-slot="toast"]:not([data-type="info"]) [data-show="info"],
+[data-slot="toast"]:not([data-type="warning"]) [data-show="warning"],
+[data-slot="toast"]:not([data-type="error"]) [data-show="error"],
+[data-slot="toast"]:not([data-type="loading"]) [data-show="loading"] {
+  display: none;
+}
+```
+
+```angular-html
+<li [uiToast]="item.toast">
+  <svg lucideCircleCheck class="not-in-data-[type=success]:hidden"></svg>
+  <svg lucideInfo class="not-in-data-[type=info]:hidden"></svg>
+  <svg lucideTriangleAlert class="not-in-data-[type=warning]:hidden"></svg>
+  <svg lucideOctagonX class="not-in-data-[type=error]:hidden"></svg>
+  <svg lucideLoaderCircle class="not-in-data-[type=loading]:hidden"></svg>
+  <div uiToastTitle></div>
+</li>
+```
+
+</StyleTabs>
+
 <ComponentExample
   name="toast/types"
   caption="Choose a type. Each toast shows its type's icon, and Loading turns into Photos uploaded when it finishes."
@@ -140,6 +168,13 @@ Set `duration` in milliseconds, on the toaster or on one toast, or `Infinity` fo
 <ComponentExample
   name="toast/duration"
   caption="Press each button. Hover a toast to pause its timer. The session toast stays until you press Got It."
+/>
+
+`uiToastProgress` is a bar that runs out with the toast's timer. Animate it over `--toast-duration` and pause it under `data-paused`. It goes back to its start when an update restarts the timer, a bar that mounts late starts from the time already gone, and a toast that stays shows none. Use one per toast. The toast itself carries `--toast-duration`, how long its timer runs, and `data-paused`, but a bar of your own built on them doesn't start over or pick up midway.
+
+<ComponentExample
+  name="toast/progress"
+  caption="Press Save Changes and watch the bar run out with the toast. Hover the toast to pause both."
 />
 
 ## Update and Dismiss
@@ -287,6 +322,10 @@ Each part has a `data-slot`, such as `toast`, and its state attributes are liste
 
 <DataAttributes component="toast" part="action" />
 
+### ToastProgress [#data-attributes-toastprogress]
+
+<DataAttributes component="toast" part="progress" />
+
 ## API Reference
 
 ### Toast
@@ -334,6 +373,10 @@ Each part has a `data-slot`, such as `toast`, and its state attributes are liste
   name="ToastCloseProps"
 />
 
+### ToastProgress
+
+Runs out with the toast's timer. Goes on a `div`, hidden for a toast that stays until it's dismissed.
+
 ### Confirm
 
 <TypeTable
@@ -362,6 +405,13 @@ Each part has a `data-slot`, such as `toast`, and its state attributes are liste
 <StateTable
   path="../../packages/core/src/components/toast/toast.ts"
   name="ToastButtonState"
+/>
+
+`uiToastProgress`:
+
+<StateTable
+  path="../../packages/core/src/components/toast/toast.ts"
+  name="ToastProgressState"
 />
 
 ### Reasons

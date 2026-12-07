@@ -8,8 +8,15 @@ import type {
 import type { AsyncOptionsStatus } from "@ui-sdk/core/async-options"
 import {
   selectAllKey,
+  selectArrow,
+  selectClear,
+  selectEmpty,
   selectItemIcons,
+  selectItemIndicator,
+  selectItemText,
+  selectSearch,
   selectSelectAll,
+  selectStatus,
 } from "@ui-sdk/core/renderer"
 import {
   select as selectPrimitive,
@@ -30,6 +37,7 @@ import {
   h,
   inject,
   provide,
+  useId,
   type InjectionKey,
   type PropType,
   type VNode,
@@ -61,6 +69,7 @@ import {
 } from "./popup"
 import {
   createParts,
+  sharesProps,
   type RenderableWith,
   type RootInstanceOf,
   type RootPropsOf,
@@ -91,17 +100,14 @@ type QueryDetails = TextChangeDetails<SelectQueryChangeReason>
 const useSelect = () => useHandle(selectPrimitive)
 
 const parts = createParts(selectPrimitive, {
-  label: "div",
-  input: "input",
-  status: "div",
   item: "div",
-  "item-indicator": "span",
   group: "div",
   "group-label": "div",
   separator: "div",
-  clear: "button",
-  arrow: "div",
+  "scroll-up-arrow": "div",
+  "scroll-down-arrow": "div",
 })
+sharesProps(selectPrimitive, "item")
 
 // Any value, including objects and null. Undefined means not passed.
 const anyValue = { type: null as unknown as PropType<unknown> }
@@ -216,15 +222,14 @@ const Select = /* @__PURE__ */ renderless(
       const placed = usePlacedContent()
       return () => {
         const children = slots.default?.() ?? []
-        learnLabels(select.api.internal, children, itemDecorations)
+        learnLabels(select.api.internal, children)
         // A data select renders its list, unless the app placed a SelectContent:
         // in the markup, or inside a component of its own.
-        // Only a data one asks, so a composed one never renders again when its content mounts.
-        const own =
-          !props.items || placed() || hasChild(children, SelectContent)
         return [
           children,
-          props.items && !own && h(NotPlaced, () => h(SelectContent)),
+          props.items &&
+            !hasChild(children, SelectContent) &&
+            h(NotPlaced, { placed }, () => h(SelectContent)),
           h(FormInputs, { handle: select }),
         ]
       }
@@ -257,7 +262,17 @@ type SelectComponent = {
  * A visible label for the select. Pressing it focuses the trigger, like a native select's label.
  * @stable
  */
-const SelectLabel = parts.Label
+const SelectLabel = /* @__PURE__ */ withElement(
+  "div",
+  /* @__PURE__ */ defineComponent({
+    name: "SelectLabel",
+    inheritAttrs: false,
+    slots: Object as PartSlots<typeof selectPrimitive, "label">,
+    setup() {
+      return usePart(selectPrimitive, "label")
+    },
+  })
+)
 
 /**
  * The button that opens the list: a combobox named by the label. Typing on it selects the item that matches.
@@ -428,14 +443,15 @@ const SelectContent = withElement(
  * The listbox, when the content holds more than items, like a `SelectInput`. Without children, it renders the select's `items` that match.
  * @stable
  */
-const SelectList = withElement(
+const SelectList = /* @__PURE__ */ withElement(
   "div",
-  defineComponent({
+  /* @__PURE__ */ defineComponent({
     name: "SelectList",
     inheritAttrs: false,
     slots: Object as PartSlots<typeof selectPrimitive, "list">,
     setup(_, { slots }) {
       const select = useSelect()
+      select.instance.use(selectSearch)
       return usePart(select, "list", undefined, undefined, {
         tag: "div",
         children: (state) =>
@@ -453,20 +469,34 @@ const SelectList = withElement(
  * A search field inside `SelectContent` that filters the list while focus stays in it. Put the items in a `SelectList`. Name it with `aria-label`.
  * @stable
  */
-const SelectInput = parts.Input
+const SelectInput = /* @__PURE__ */ withElement(
+  "input",
+  /* @__PURE__ */ defineComponent({
+    name: "SelectInput",
+    inheritAttrs: false,
+    slots: Object as PartSlots<typeof selectPrimitive, "input">,
+    setup() {
+      const select = useSelect()
+      select.instance.use(selectSearch)
+      return usePart(select, "input", undefined, undefined, "input")
+    },
+  })
+)
 
 /**
  * Shown while no item matches the search. Its message is announced when it appears.
  * @stable
  */
-const SelectEmpty = withElement(
+const SelectEmpty = /* @__PURE__ */ withElement(
   "div",
-  defineComponent({
+  /* @__PURE__ */ defineComponent({
     name: "SelectEmpty",
     inheritAttrs: false,
     slots: Object as PartSlots<typeof selectPrimitive, "empty">,
     setup(_, { slots }) {
-      return usePart(selectPrimitive, "empty", undefined, undefined, {
+      const select = useSelect()
+      select.instance.use(selectEmpty)
+      return usePart(select, "empty", undefined, undefined, {
         tag: "div",
         children: (state) => (state.empty ? slots.default?.({ state }) : null),
       })
@@ -478,7 +508,19 @@ const SelectEmpty = withElement(
  * A polite live region for loading and result counts. Its content is yours, from its default slot's state.
  * @stable
  */
-const SelectStatus = parts.Status
+const SelectStatus = /* @__PURE__ */ withElement(
+  "div",
+  /* @__PURE__ */ defineComponent({
+    name: "SelectStatus",
+    inheritAttrs: false,
+    slots: Object as PartSlots<typeof selectPrimitive, "status">,
+    setup() {
+      const select = useSelect()
+      select.instance.use(selectStatus)
+      return usePart(select, "status")
+    },
+  })
+)
 
 /**
  * An option. Pressing it selects it, or toggles it with `multiple`.
@@ -490,19 +532,53 @@ const SelectItem = parts.Item
  * The check inside a selected item. Rendered while it's selected, or always with `keepMounted`.
  * @stable
  */
-const SelectItemIndicator = parts.ItemIndicator
+const SelectItemIndicator = /* @__PURE__ */ notLabel(
+  /* @__PURE__ */ withElement(
+    "span",
+    /* @__PURE__ */ defineComponent({
+      name: "SelectItemIndicator",
+      inheritAttrs: false,
+      props: { keepMounted: optionalBoolean },
+      slots: Object as PartSlots<typeof selectPrimitive, "item-indicator">,
+      setup(props) {
+        const select = useSelect()
+        select.instance.use(selectItemIndicator)
+        const item = useScope(selectPrimitive)?.around.item
+        if (!item) {
+          throw new Error(
+            "<SelectItemIndicator> must be used inside <SelectItem>."
+          )
+        }
+        const id = useId()
+        return usePart(
+          select,
+          "item-indicator",
+          () => ({
+            id,
+            item: item().value as string | undefined,
+            keepMounted: props.keepMounted,
+          }),
+          undefined,
+          "span"
+        )
+      },
+    })
+  )
+)
 
 /**
  * The item's text, with the part the search matched in `<mark>`. Without text content, it shows the item's label.
  * @stable
  */
-const SelectItemText = withElement(
+const SelectItemText = /* @__PURE__ */ withElement(
   "span",
-  defineComponent({
+  /* @__PURE__ */ defineComponent({
     name: "SelectItemText",
     inheritAttrs: false,
     slots: Object as PartSlots<typeof selectPrimitive, "item-text">,
     setup(_, { slots }) {
+      const select = useSelect()
+      select.instance.use(selectItemText)
       const item = useScope(selectPrimitive)?.around.item
       if (!item) {
         throw new Error("<SelectItemText> must be used inside <SelectItem>.")
@@ -512,7 +588,7 @@ const SelectItemText = withElement(
       let own: VNode[] | undefined
       let ownText: string | undefined
       const part = usePart(
-        selectPrimitive,
+        select,
         "item-text",
         () => ({ id: item().value as string, text }),
         undefined,
@@ -570,9 +646,6 @@ const SelectItemIcon = /* @__PURE__ */ notLabel(
   )
 )
 
-// Parts inside an item that aren't its label, beside those marked with `notLabel`.
-const itemDecorations = new Set<unknown>([SelectItemIndicator])
-
 /**
  * The selected item's icon, copied from its `SelectItemIcon`, like before the value in
  * the trigger. Rendered while one item is selected and it has an icon.
@@ -606,13 +679,56 @@ const SelectSeparator = parts.Separator
  * A button that selects nothing. Shown while something is selected, or always with `keepMounted`.
  * @stable
  */
-const SelectClear = parts.Clear
+const SelectClear = /* @__PURE__ */ withElement(
+  "button",
+  /* @__PURE__ */ defineComponent({
+    name: "SelectClear",
+    inheritAttrs: false,
+    props: { keepMounted: optionalBoolean },
+    slots: Object as PartSlots<typeof selectPrimitive, "clear">,
+    setup(props) {
+      const select = useSelect()
+      select.instance.use(selectClear)
+      return usePart(
+        select,
+        "clear",
+        () => ({ keepMounted: props.keepMounted }),
+        undefined,
+        "button"
+      )
+    },
+  })
+)
 
 /**
  * An arrow on the popup's edge that points at the trigger.
  * @stable
  */
-const SelectArrow = parts.Arrow
+const SelectArrow = /* @__PURE__ */ withElement(
+  "div",
+  /* @__PURE__ */ defineComponent({
+    name: "SelectArrow",
+    inheritAttrs: false,
+    slots: Object as PartSlots<typeof selectPrimitive, "arrow">,
+    setup() {
+      const select = useSelect()
+      select.instance.use(selectArrow)
+      return usePart(select, "arrow")
+    },
+  })
+)
+
+/**
+ * Scrolls the list up while the pointer rests on it. Hidden while the list is at its top.
+ * @stable
+ */
+const SelectScrollUpArrow = parts.ScrollUpArrow
+
+/**
+ * Scrolls the list down while the pointer rests on it. Hidden while the list is at its bottom.
+ * @stable
+ */
+const SelectScrollDownArrow = parts.ScrollDownArrow
 
 /**
  * Renders data items. Used by data selects, and available for custom layouts.
@@ -675,6 +791,7 @@ export type {
   SelectPrimitive,
   SelectQueryChangeReason,
   SelectSelectAllState,
+  SelectSharedOptions,
   SelectStatusState,
   SelectTriggerProps,
   SelectTriggerState,
@@ -700,6 +817,8 @@ export {
   SelectItemText,
   SelectLabel,
   SelectList,
+  SelectScrollDownArrow,
+  SelectScrollUpArrow,
   SelectSelectAll,
   SelectSeparator,
   SelectStatus,

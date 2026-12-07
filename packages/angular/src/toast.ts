@@ -10,7 +10,10 @@ import {
   type InputSignal,
   type Signal,
 } from "@angular/core"
-import type { ToastRegionInternalOptions } from "@ui-sdk/core/renderer"
+import {
+  toastProgress,
+  type ToastRegionInternalOptions,
+} from "@ui-sdk/core/renderer"
 import {
   createToaster as createCoreToaster,
   toast as coreToast,
@@ -33,6 +36,7 @@ import {
 } from "./toast-context.ts"
 import {
   Renders,
+  useFeature,
   useId,
   usePart,
   usePrimitive,
@@ -116,6 +120,35 @@ class ToastDescription {
 }
 
 /**
+ * A bar that runs out with the toast's timer. Style its animation with
+ * `--toast-duration`: it starts over when the timer does, and it's hidden
+ * for a toast that stays until it's dismissed.
+ * @experimental
+ */
+@Directive({ selector: "[uiToastProgress]", exportAs: "uiToastProgress" })
+class ToastProgress {
+  readonly #toast = inject(Toast).uiToast
+  readonly #region = inject(ToastRegionContext)
+
+  /** The bar's state, as a signal. */
+  readonly state = usePart(this.#region, "progress", () => ({
+    id: this.#toast().id,
+  })).state
+
+  constructor() {
+    useFeature(this.#region, toastProgress)
+  }
+}
+
+// A toast's buttons never submit a form the region sits in, as in the other adapters.
+function useButtonType() {
+  const el = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement
+  if (el.localName === "button" && !el.hasAttribute("type")) {
+    el.setAttribute("type", "button")
+  }
+}
+
+/**
  * The toast's action, like Undo. Left empty, it shows the toast's `action` label. It hides when the toast
  * has no action and nothing listens to `(action)`. For an action with an `href`, put it on an `<a>` with that `href`.
  * @experimental
@@ -143,6 +176,7 @@ class ToastAction {
   })).state
 
   constructor() {
+    useButtonType()
     useContent(
       () => this.#toast().action?.label,
       () => !!this.#toast().action || this.action.listened()
@@ -151,7 +185,7 @@ class ToastAction {
 }
 
 /**
- * Closes the toast. Left empty, it shows the toast's `cancel` label. `(action)` runs first, and
+ * Closes the toast. Left empty with no name of its own, it shows the toast's `cancel` label. `(action)` runs first, and
  * `$event.waitUntil(promise)` keeps the toast open until the Promise settles.
  * @experimental
  */
@@ -174,7 +208,14 @@ class ToastClose {
   })).state
 
   constructor() {
-    useContent(() => this.#toast().cancel?.label)
+    useButtonType()
+    const el = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement
+    // A close with a name of its own, like an icon button, isn't the cancel button.
+    const named = () =>
+      ["aria-label", "aria-labelledby", "title"].some((name) =>
+        el.hasAttribute(name)
+      )
+    useContent(() => (named() ? null : this.#toast().cancel?.label))
   }
 }
 
@@ -317,6 +358,7 @@ export type {
   ToastItem,
   ToastOptions,
   ToastPauseReason,
+  ToastProgressState,
   ToastRegionOptions,
   ToastRegionPrimitive,
   ToastRegionState,
@@ -331,6 +373,7 @@ export {
   ToastAction,
   ToastClose,
   ToastDescription,
+  ToastProgress,
   toast,
   ToastRegion,
   ToastTitle,

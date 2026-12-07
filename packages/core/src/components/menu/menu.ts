@@ -1,3 +1,4 @@
+import type { ChangeSource } from "../../foundation/kernel/details"
 import { initialApple } from "../../foundation/platform/platform"
 import {
   createPopupController,
@@ -45,6 +46,7 @@ import {
 } from "./menu-api"
 import {
   menuSlots,
+  type menuArrow,
   type menuCheckable,
   type menuContextTrigger,
   type menuItemIcons,
@@ -105,6 +107,8 @@ type MenuValueChangeReason = "item-press" | "imperative"
 type MenuActionDetails = {
   /** The click or key press that ran the item. Undefined when a shortcut ran it while the menu was closed. */
   event?: Event
+  /** How it was chosen, like `"mouse"`, `"keyboard"` or `"agent"`. */
+  source: ChangeSource
 }
 
 /**
@@ -459,6 +463,15 @@ type MenuItemIndicatorState = {
  * @stable
  */
 type MenuItemIconState = ItemIconState
+/**
+ * The state the `arrow` slot of `menu` hands `render` functions and
+ * state-based class names.
+ * @experimental
+ */
+type MenuArrowState = {
+  /** Whether the menu is open. False as soon as it starts closing, while it still animates out. */
+  open: boolean
+}
 
 const menuPrimitive = /* @__PURE__ */ definePrimitive({
   name: "menu",
@@ -540,7 +553,10 @@ const menuPrimitive = /* @__PURE__ */ definePrimitive({
 interface MenuPrimitive extends WithGeneric<
   WithFeatures<
     typeof menuPrimitive,
-    typeof menuContextTrigger | typeof menuCheckable | typeof menuItemIcons
+    | typeof menuContextTrigger
+    | typeof menuCheckable
+    | typeof menuItemIcons
+    | typeof menuArrow
   >,
   MenuGeneric
 > {}
@@ -548,7 +564,8 @@ interface MenuPrimitive extends WithGeneric<
 /**
  * The menu primitive, with the slots `trigger`, `content`, `viewport`, `item`,
  * `group`, `group-label`, `separator`, `shortcut`, `context-trigger`,
- * `checkbox-item`, `radio-group`, `radio-item`, `item-indicator`, `item-icon`.
+ * `checkbox-item`, `radio-group`, `radio-item`, `item-indicator`, `item-icon`,
+ * `arrow`.
  * Its types list the slots of the features its parts register, too.
  * @stable
  */
@@ -556,6 +573,7 @@ const menu = menuPrimitive as MenuPrimitive
 export {
   createMenuController,
   menu,
+  type MenuArrowState,
   type MenuCheckboxItemProps,
   type MenuCheckboxItemState,
   type MenuActionDetails,

@@ -68,6 +68,7 @@ const realm = ((globalThis as Record<symbol, unknown>)[
   listening: Map<Document, { layers: number; stop: () => void }>
   pushed?: number
   persistent?: Set<Element>
+  onTop?: Set<Element>
   escapeAt?: number
   closed?: HTMLElement
 }
@@ -90,10 +91,39 @@ function bindPersistentLayer(el: Element) {
     layer.keep && el instanceof HTMLElement ? [layer.keep(el)] : []
   )
   const stopRaising = raiseAbovePopups(el.ownerDocument)
+  if (
+    el instanceof HTMLElement &&
+    "showPopover" in el &&
+    el.matches(":popover-open")
+  ) {
+    raiseOnTop(el)
+  }
   return () => {
     persistent().delete(el)
     releases.forEach((release) => release())
     stopRaising()
+  }
+}
+
+function onTop() {
+  return (realm.onTop ??= new Set())
+}
+
+// Toasts stay above the other persistent layers, like a floating window an
+// app binds after the toast region.
+function keepOnTop(el: Element) {
+  onTop().add(el)
+  return () => onTop().delete(el)
+}
+
+function raiseOnTop(shown: Element) {
+  if (onTop().has(shown)) {
+    return
+  }
+  for (const el of onTop()) {
+    if (el instanceof HTMLElement && persistent().has(el)) {
+      showAgain(el)
+    }
   }
 }
 
@@ -133,10 +163,17 @@ function raiseAbovePopups(doc: Document) {
       ) {
         return
       }
+      if (persistent().has(opened)) {
+        return raiseOnTop(opened)
+      }
       if (inPersistentLayer(opened) || !ownedByLayer(opened)) {
         return
       }
-      for (const el of persistentLayers()) {
+      const layers = persistentLayers()
+      for (const el of [
+        ...layers.filter((el) => !onTop().has(el)),
+        ...layers.filter((el) => onTop().has(el)),
+      ]) {
         if (el instanceof HTMLElement) {
           showAgain(el)
         }
@@ -247,6 +284,11 @@ function listen(doc: Document, win: Window) {
     for (const layer of [...realm.stack].reverse()) {
       if (layer.active()) {
         if (insideTree(layer, target, event)) {
+          break
+        }
+        // A press a popup above consumed never reaches a shield beneath, like
+        // a modal dialog around a menu.
+        if (layer.shield && consume) {
           break
         }
         if (layer.modal !== false) {
@@ -472,6 +514,12 @@ function documentOf(layer: Layer) {
   return layer.el?.ownerDocument ?? document
 }
 
+function topLayer(doc: Document) {
+  return active()
+    .filter((layer) => documentOf(layer) === doc)
+    .at(-1)
+}
+
 // Escape goes to the topmost layer of the document it was pressed in: one
 // open in another, like an iframe's, didn't hear the key. With `from`, only
 // when that layer is the topmost, as its own content hears the key first.
@@ -480,9 +528,7 @@ function escapeTop(doc: Document, event: KeyboardEvent, from?: Layer) {
   if (event.key !== "Escape" || event.defaultPrevented || isComposing(event)) {
     return
   }
-  const top = active()
-    .filter((layer) => documentOf(layer) === doc)
-    .at(-1)
+  const top = topLayer(doc)
   if (
     !top?.onEscape ||
     top.takesEscape?.() === false ||
@@ -492,6 +538,14 @@ function escapeTop(doc: Document, event: KeyboardEvent, from?: Layer) {
   }
   realm.escapeAt = performance.now()
   top.onEscape(event)
+}
+
+// Whether Escape in `doc` goes to a layer that opened after `order`.
+function escapesLayerAbove(order: number, doc = document) {
+  const top = topLayer(doc)
+  return (
+    !!top?.onEscape && top.takesEscape?.() !== false && (top.order ?? 0) > order
+  )
 }
 
 // Escape on a layer's own content, before it bubbles to ancestors that may
@@ -525,8 +579,10 @@ export {
   activeLayers,
   bindPersistentLayer,
   escapeLayer,
+  escapesLayerAbove,
   findLayer,
   inPersistentLayer,
+  keepOnTop,
   lastClosed,
   lastEscape,
   type Layer,

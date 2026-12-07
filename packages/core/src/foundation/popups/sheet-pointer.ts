@@ -22,6 +22,7 @@ import { on } from "../kernel/events"
 import { isDragPress, swallowNextClick } from "../drag-and-drop/pointer"
 import {
   axisPoint,
+  isVertical,
   scrollContext,
   scrollForward,
   translateValue,
@@ -329,7 +330,8 @@ function createPointerDriver(options: SheetDriverOptions) {
   function onTouchStart(event: TouchEvent) {
     const taken = press !== null && isDragPress(press)
     press = null
-    if (touch || event.touches.length > 1 || closing || taken) {
+    // A fading sheet already rests in place, so a press on it isn't a catch.
+    if (touch || event.touches.length > 1 || closing || fade || taken) {
       return
     }
     if (!options.owns(event.target) || isIgnored(event.target)) {
@@ -456,7 +458,8 @@ function createPointerDriver(options: SheetDriverOptions) {
       event.pointerType === "touch" ||
       event.button !== 0 ||
       pointerId !== null ||
-      closing
+      closing ||
+      fade
     ) {
       return
     }
@@ -572,6 +575,21 @@ function createPointerDriver(options: SheetDriverOptions) {
     }
   }
 
+  // A sheet that transitions its own size already animates the change, and a
+  // slide toward each frame's size would trail it off the edge.
+  const resizing = () => {
+    const size = isVertical(options.side())
+      ? /height|block-size/
+      : /width|inline-size/
+    return !!sheet
+      .getAnimations?.()
+      .some(
+        (animation) =>
+          "transitionProperty" in animation &&
+          size.test((animation as CSSTransition).transitionProperty)
+      )
+  }
+
   return {
     open(id, animate) {
       closing = null
@@ -658,7 +676,7 @@ function createPointerDriver(options: SheetDriverOptions) {
         // or its edge would leave the side of the viewport it's attached to.
         const from = Math.min(shown, options.size())
         state = initialState(from, kept)
-        if (immediate || Math.abs(extent - from) < 0.5) {
+        if (immediate || resizing() || Math.abs(extent - from) < 0.5) {
           state = initialState(extent, index)
           writeTranslate(extent)
           if (!immediate && id === targetId) {

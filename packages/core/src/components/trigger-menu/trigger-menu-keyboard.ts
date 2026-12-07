@@ -14,6 +14,7 @@ function createTriggerMenuKeyboard({
   choose,
   accept,
   dismiss,
+  escape,
   caretMove,
 }: {
   store: Store<{
@@ -28,6 +29,7 @@ function createTriggerMenuKeyboard({
   choose: (key: string, event: KeyboardEvent, options: { tab: boolean }) => void
   accept: (event: KeyboardEvent, options: { tab: boolean }) => void
   dismiss: (event: KeyboardEvent) => void
+  escape: (event: KeyboardEvent) => void
   caretMove: (event: KeyboardEvent) => void
 }) {
   // The first arrow press is when screen readers hear about the highlight.
@@ -54,6 +56,10 @@ function createTriggerMenuKeyboard({
     switch (event.key) {
       case "Enter":
         if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
+          // An editor's Ctrl or Cmd+Enter submit waits until the menu closes.
+          if (open && !event.shiftKey && !event.altKey) {
+            event.preventDefault()
+          }
           return
         }
         // An open menu's Enter wins over the editor's, like a prompt's submit.
@@ -82,10 +88,11 @@ function createTriggerMenuKeyboard({
         }
         return
       case "Escape":
-        // An open list's Escape is its layer's. A match with no list, like a
-        // free-text argument, dismisses here.
+        // An open list's Escape goes to its layer before the editor hears it,
+        // as one like ProseMirror prevents every Escape. A match with no list,
+        // like a free-text argument, dismisses here.
         if (open) {
-          return
+          return escape(event)
         }
         event.preventDefault()
         dismiss(event)

@@ -2,7 +2,7 @@
 // data-starting-style for its first frame and data-ending-style while it
 // animates out. Unmounting waits for every running animation, with a timeout
 // from the computed durations so an infinite or stuck animation cannot block it.
-import { measured } from "#dev"
+import { dev, measured } from "#dev"
 import { entering } from "../platform/style"
 
 const pendingResets = new WeakMap<HTMLElement, () => void>()
@@ -130,10 +130,31 @@ function remaining(animations: Animation[]) {
 const onClock = (animation: Animation) =>
   !animation.timeline || !("source" in animation.timeline)
 
-function whenFinished(el: HTMLElement, done: () => void) {
+// A bar paused under the pointer has no start time either, nor has one the
+// exit lets run again, but it has run already. Neither is the exit's.
+const pausedBefore = (animation: Animation) =>
+  animation.playState === "paused" ||
+  (animation.pending && Number(animation.currentTime) > 0)
+
+// Only what an exit starts holds it. One it starts in script, like a sheet's
+// settle, starts no earlier than this frame; a progress bar inside started
+// before, or is paused. An enter reads a frame late, so keeps them all.
+const startsNow = (animation: Animation) =>
+  onClock(animation) &&
+  !pausedBefore(animation) &&
+  (animation.pending ||
+    typeof animation.startTime !== "number" ||
+    animation.startTime >= Number(animation.timeline?.currentTime ?? Infinity))
+
+function whenFinished(
+  el: HTMLElement,
+  done: () => void,
+  holds: (animation: Animation) => boolean = onClock
+) {
   let finished = false
-  // Reading animations flushes styles, so transitions just triggered are included.
-  const animations = el.getAnimations({ subtree: true }).filter(onClock)
+  // Reading animations flushes styles, so transitions just triggered are
+  // included. jsdom has no getAnimations.
+  const animations = el.getAnimations?.({ subtree: true }).filter(holds) ?? []
   const finish = () => {
     if (finished) {
       return
@@ -146,7 +167,11 @@ function whenFinished(el: HTMLElement, done: () => void) {
     ? setTimeout(finish, Math.max(longest(el), remaining(animations)) + 50)
     : undefined
   if (!animations.length) {
-    measured(finish)
+    if (dev) {
+      measured(finish)
+    } else {
+      finish()
+    }
   } else {
     Promise.allSettled(animations.map((animation) => animation.finished)).then(
       finish
@@ -246,7 +271,7 @@ function exit(
     })
   }
   let isAnimating = false
-  const stop = whenFinished(el, () => finished(settle, isAnimating))
+  const stop = whenFinished(el, () => finished(settle, isAnimating), startsNow)
   // Without animations `finished` ran already, before anything painted the ending style.
   isAnimating = true
   return () => {

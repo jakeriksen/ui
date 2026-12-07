@@ -134,11 +134,10 @@ const synonyms: Record<string, string[]> = {
   toggle: ["setOpen", "setChecked", "setPressed"],
   select: ["setValue"],
 }
-// Actions that move a component from where it is. One whose method answers
-// false moved nothing, like an increment at the max, where a clear of an
-// empty field leaves it as the step asked.
-const moves =
-  /^(increment|decrement|next|previous|toggle|insert|remove)([A-Z]|$)/
+// Actions that put a component in a state, like an open or a pause, did as
+// asked when it already is in it, so a false from one isn't a refusal.
+const reaches =
+  /^(open|close|show|hide|play|pause|first|last|select|expand|collapse|clear|reset)([A-Z]|$)/
 const openAfter: Record<string, boolean> = {
   open: true,
   show: true,
@@ -187,7 +186,7 @@ const internalOf = (instance: PrimitiveInstance) =>
         allowCustomValue?: () => boolean
         options?: () => { emptyItems?: unknown; disabled?: unknown }
         isBranch?: (key: string) => boolean
-        keys?: () => string[]
+        items?: () => { element?: Element; disabled?: boolean }[]
         editor?: () => { element?: Element } | undefined
         control?: unknown
       }
@@ -449,13 +448,9 @@ const leftPage = () =>
   )
 
 // An item a person can't reach, like one in a folded column, is left out, but
-// not one in its list's closed content, which opening the list shows. An item
-// with `display: contents` has no box of its own, so its children say.
+// not one in its list's closed content, which opening the list shows.
 const reachable = (el: HTMLElement) =>
-  isShown(el) ||
-  !!el.closest("[hidden]")?.matches('[data-slot$="-content"]') ||
-  (getComputedStyle(el).display === "contents" &&
-    [...el.children].some((child) => isShown(child as HTMLElement)))
+  isShown(el) || !!el.closest("[hidden]")?.matches('[data-slot$="-content"]')
 
 const isItem = (part: Bound) =>
   !!part.key &&
@@ -517,26 +512,47 @@ function composedOrder(a: Node, b: Node) {
       : documentOrder(from[at], to[at])
 }
 
+// The most components or labels an error names, since each is page text.
+const mostNamed = 30
+
 // `visibility: hidden` hides an element too. Chrome before 121 names the option `checkVisibilityCSS`.
 const visible = { visibilityProperty: true, checkVisibilityCSS: true }
 
 // Whether an element shows, as far as the browser can tell, and isn't hidden
 // from screen readers, like a decorative avatar. Without `checkVisibility`, a
 // `hidden` ancestor hides it. A popup animating out is already closed.
-const isShown = (el: HTMLElement) =>
-  (el.checkVisibility?.(visible) ?? !el.closest("[hidden]")) &&
-  !el.closest('[aria-hidden="true"], [data-ending-style]')
+const isShown = (el: Element) => boxesOf(el).length > 0
+
+// The elements that show it: its own, or with `display: contents`, which has
+// no box of its own, its children's.
+function boxesOf(el: Element) {
+  const boxes: Element[] = []
+  const queue = [el]
+  for (const at of queue) {
+    if (at.closest('[aria-hidden="true"], [data-ending-style]')) {
+      continue
+    }
+    if (at.checkVisibility?.(visible) ?? !at.closest("[hidden]")) {
+      boxes.push(at)
+    } else if (getComputedStyle(at).display === "contents") {
+      queue.push(...at.children)
+    }
+  }
+  return boxes
+}
+
+const isInertBox = (el: Element) => !!el.closest("[inert]")
 
 // An item's own element, like a group's checkbox, lists it only where the
 // checkbox would be listed itself.
 const onPage = (el: Element) =>
-  isShown(el as HTMLElement) && !el.closest("[inert]") && !isOffLimits([el])
+  boxesOf(el).some((box) => !isInertBox(box)) && !isOffLimits([el])
 
 // Inert content takes nothing from a person, like the page behind a modal
 // dialog or a carousel's slide out of view, so it takes nothing from an agent.
 function isInert(parts: Bound[]) {
-  const shown = parts.filter((part) => isShown(part.el))
-  return shown.length > 0 && shown.every((part) => part.el.closest("[inert]"))
+  const boxes = parts.flatMap((part) => boxesOf(part.el))
+  return boxes.length > 0 && boxes.every(isInertBox)
 }
 
 // A toast's action and close, which are on the page whenever the toast is,
@@ -729,6 +745,11 @@ const sameValue = (now: unknown, asked: unknown) => {
       : fold(String(held).trim()) === fold(String(asked).trim()))
   )
 }
+
+const toDecimalsOf = (value: unknown, other: unknown) =>
+  typeof value === "number" && typeof other === "number"
+    ? Number(value.toFixed(String(other).split(".")[1]?.length ?? 0))
+    : value
 
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error)
@@ -1230,6 +1251,13 @@ function createAgent(
       )
       .at(-1)
 
+  const covered = (what: string) => {
+    const over = above()?.entry
+    return new Error(
+      `${what} is behind ${over ? `${over.label ?? over.component} (${over.ref}), which is open` : "what is open"}. Finish that or close it first.`
+    )
+  }
+
   // A component by its ref, or by its label or row text when that names one, like "Visibility" or "Jane Doe".
   // Text matches whole words regardless of case and accents, so "name" finds "Display name" but not
   // "Username", and "region" finds "Région". Labels and rows are page text, which people other than the
@@ -1268,7 +1296,14 @@ function createAgent(
         return kind === needle || kind.endsWith(`-${needle}`)
       }),
     ]
-    for (const near of tiers) {
+    for (const matched of tiers) {
+      // What an open modal covers is out of a person's reach, so a name means
+      // what is in reach when anything is, like Delete in a confirm dialog.
+      const reached = matched.filter(({ parts }) => !isInert(parts))
+      const fits = reached.length ? reached : matched
+      // A tooltip, open or closed, doesn't make its trigger's label ambiguous.
+      const kept = fits.filter((found) => !tooltipOnTrigger(found, fits))
+      const near = kept.length ? kept : fits
       if (near.length === 1) {
         return near[0]
       }
@@ -1296,17 +1331,29 @@ function createAgent(
       }
       // A Button and the popups it opens are one button on the page. A press is on the
       // Button, and a press with the text of a button inside a popup is on that popup.
+      // So are a Button and the open popups it's in, like Delete in a confirm dialog.
       const [own, ...others] = meant.filter(({ parts }) => ownButton(parts))
       if (action === "press" && own && !others.length) {
         const el = ownButton(own.parts)!
         const popups = meant.filter((found) => found !== own)
+        const isOwn = text === undefined || fold(textOrName(el)) === fold(text)
         if (popups.every(({ parts }) => soleTrigger(parts) === el)) {
-          if (text === undefined || fold(textOrName(el)) === fold(text)) {
+          if (isOwn) {
             return own
           }
           if (popups.length === 1) {
             return popups[0]
           }
+        }
+        if (
+          isOwn &&
+          popups.every(
+            ({ instance, parts }) =>
+              (instance.get() as { open?: boolean }).open === true &&
+              buttonsOf(parts).includes(el)
+          )
+        ) {
+          return own
         }
       }
       // A label beats the components beside it on its row, whose rows hold
@@ -1332,9 +1379,13 @@ function createAgent(
       if (pressed.length === 1) {
         return pressed[0]
       }
+      if (near.length > 1 && !reached.length) {
+        throw covered(`"${ref}"`)
+      }
       if (near.length > 1) {
+        const more = near.length - mostNamed
         throw new Error(
-          `"${ref}" names ${near.length} components: ${near.map(placed).join(", ")}. Use a ref${near.some(({ entry }) => entry.sections?.length) ? `, or put its section first, like "${near.map(({ entry }) => entry.sections?.at(-1)).find(Boolean)} > ${ref}"` : ""}. A page tells them apart with a word in one label the other lacks, like a verb or the row's name.`
+          `"${ref}" names ${near.length} components: ${near.slice(0, mostNamed).map(placed).join(", ")}${more > 0 ? `, and ${more} more` : ""}. Use a ref${near.some(({ entry }) => entry.sections?.length) ? `, or put its section first, like "${near.map(({ entry }) => entry.sections?.at(-1)).find(Boolean)} > ${ref}"` : ""}. A page tells them apart with a word in one label the other lacks, like a verb or the row's name.`
         )
       }
     }
@@ -1370,7 +1421,7 @@ function createAgent(
     })
     const over = shown.some(({ parts }) => isInert(parts)) ? above() : undefined
     const buttons = over ? buttonsOf(over.parts).map(textOrName) : []
-    const none = `No component "${ref}" on the page. Its labels: ${[...new Set(labels)].slice(0, 30).join(", ") || "none"}.`
+    const none = `No component "${ref}" on the page. Its labels: ${[...new Set(labels)].slice(0, mostNamed).join(", ") || "none"}.`
     const cover = over
       ? ` ${over.entry.label ?? over.entry.component} (${over.entry.ref}) is open over the rest of the page${buttons.length ? `, with the buttons ${buttons.join(", ")}` : ""}: finish it or close it before a step on what it covers.`
       : ""
@@ -2388,10 +2439,7 @@ function createAgent(
     }
     // What an open modal covers is out of a person's reach, like Save under a confirm dialog.
     if (isInert(parts)) {
-      const over = above()?.entry
-      throw new Error(
-        `${entry.label ?? entry.component} (${entry.ref}) is behind ${over ? `${over.label ?? over.component} (${over.ref}), which is open` : "what is open"}. Finish that or close it first.`
-      )
+      throw covered(`${entry.label ?? entry.component} (${entry.ref})`)
     }
     const { actions, disabled, items } = describe(entry, instance, parts)
     // A step that names a section or tab and no value means that one, like
@@ -2994,10 +3042,13 @@ function createAgent(
             entry.secret &&
             replaces &&
             (disabled.size > 0 ||
-              (internalOf(instance)?.keys?.() ?? []).some((item) => {
-                const el = elementOf?.(item)
-                return !!el && isDisabledElement(el)
-              }))
+              internalOf(instance)
+                ?.items?.()
+                .some(
+                  (item) =>
+                    item.disabled ||
+                    (item.element && isDisabledElement(item.element))
+                ))
           ) {
             throw new Error(
               `${entry.label ?? entry.component} (${entry.ref}) has a disabled item, so its value can't be replaced. Change its items one at a time.`
@@ -3133,7 +3184,17 @@ function createAgent(
             ? { key: "open", value: openAfter[action] }
             : undefined
     const setKey = goal?.key
-    const was = setKey ? before[setKey] : undefined
+    const getter =
+      setKey && !(setKey in before)
+        ? (instance.api as Record<string, unknown>)[`get${action.slice(3)}`]
+        : undefined
+    // A set of what state holds in another form, like a cropper's zoom, reads
+    // it with its getter, to the decimals asked: whole pixels make 1.5 1.498.
+    const read =
+      typeof getter === "function"
+        ? () => toDecimalsOf(getter(), goal!.value)
+        : undefined
+    const was = setKey ? (read ? read() : before[setKey]) : undefined
     let result: unknown
     canceled.clear()
     try {
@@ -3281,13 +3342,24 @@ function createAgent(
                 : null
               : undefined
       const stuck = expanded !== undefined && expanded !== (action === "expand")
+      // A set already at its goal, like a clear of an empty field, did as asked.
+      // Any other method that answers false, like an increment at the max or
+      // an app's own action, moved nothing.
+      const reading = read ? read() : now
+      const already =
+        result === false &&
+        !!setKey &&
+        (!!read || setKey in before) &&
+        !differs(was, reading) &&
+        sameValue(reading, goal!.value)
+      const unmoved =
+        result === false &&
+        !already &&
+        !(setKey && setKey in before) &&
+        !reaches.test(action) &&
+        expanded === undefined
       // A private component says nothing of what it holds, not even that it stayed.
-      if (
-        !secret &&
-        (turnedDown !== undefined ||
-          (result === false && moves.test(action)) ||
-          stuck)
-      ) {
+      if (!secret && (turnedDown !== undefined || unmoved || stuck)) {
         // A page can turn a move down and make it itself a moment later, like
         // a router that owns the page number, so it gets the same second.
         const still = () => {
@@ -3315,6 +3387,18 @@ function createAgent(
           throw new Error(
             `${action} on ${entry.label ?? entry.component} (${entry.ref}) changed nothing${key ? `: it is still ${JSON.stringify(redact(entry, before[key], key) ?? null)}` : ""}.`
           )
+        }
+      }
+      if (already && !secret) {
+        const held =
+          setKey === "open"
+            ? now
+              ? "open"
+              : "closed"
+            : `${setKey === "value" ? "" : `${setKey} `}${JSON.stringify(redact(entry, reading, setKey) ?? null)}`
+        return {
+          ref: entry.ref,
+          result: `${entry.label ?? entry.component} (${entry.ref}) is already ${held}, so nothing changed.`,
         }
       }
       return { ref: entry.ref, result: result ?? null }
@@ -3693,16 +3777,13 @@ function createAgent(
     return capped(apart(found), left.size)
   }
 
-  // A closed tooltip on a listed component says what that component's label
-  // or description already says, so the snapshot leaves it out.
-  const echoesTrigger = (
+  // A tooltip on a listed component says what that component's label or
+  // description already says.
+  const tooltipOnTrigger = (
     item: ReturnType<typeof scan>[number],
     found: ReturnType<typeof scan>
   ) => {
-    if (
-      item.entry.component !== "tooltip" ||
-      (item.instance.get() as { open?: boolean }).open
-    ) {
+    if (item.entry.component !== "tooltip") {
       return false
     }
     const trigger = item.parts.find((part) => part.slot === "trigger")?.el
@@ -3717,6 +3798,14 @@ function createAgent(
       )
     )
   }
+
+  // Closed, the snapshot leaves it out.
+  const echoesTrigger = (
+    item: ReturnType<typeof scan>[number],
+    found: ReturnType<typeof scan>
+  ) =>
+    !(item.instance.get() as { open?: boolean }).open &&
+    tooltipOnTrigger(item, found)
 
   // One `act` or `query` at a time, in the order they were called. While a
   // step waits on `allow`, like a confirm the person must answer, another
@@ -3778,7 +3867,8 @@ function createAgent(
      * component: "closed", closed, note }`, their names.
      */
     snapshot: () => {
-      const found = scan()
+      scanned = undefined
+      const found = live()
       const shown = found
         .filter((item) => !echoesTrigger(item, found))
         .map(({ entry, instance, parts }) => describe(entry, instance, parts))

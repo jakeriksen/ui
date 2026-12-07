@@ -21,6 +21,7 @@
   } from "tests/fixtures/drawer.ts"
 
   const controller = createDrawerController()
+  const nestedController = createDrawerController()
   // The specs' hooks live on the window, which the server doesn't have.
   if (typeof window !== "undefined") {
     exposeDrawerFixture(controller)
@@ -30,6 +31,7 @@
   const parts = drawerParts()
   let action = $state("")
   let more = $state(false)
+  let open = $state(false)
 </script>
 
 <div class="fixture">
@@ -37,8 +39,13 @@
   <Drawer
     {controller}
     {...options}
-    onOpenChange={(open, details) =>
-      recordDrawer(`drawer:${open}:${details.reason}`)}
+    {...parts.controlled ? { open } : {}}
+    onOpenChange={(next, details) => {
+      if (parts.controlled) {
+        open = next
+      }
+      recordDrawer(`drawer:${next}:${details.reason}`)
+    }}
     onSnapPointChange={(snapPoint, details) =>
       recordDrawer(`${snapPoint}:${details.reason}`)}
     onDismissAttempt={(details) => recordDrawer(`attempt:${details.reason}`)}
@@ -54,7 +61,8 @@
       {#if parts.field}
         <label class="field">
           {drawerFixture.field}
-          <input />
+          <!-- svelte-ignore a11y_autofocus -->
+          <input autofocus={parts.autofocus} />
         </label>
       {/if}
       {#if parts.scroll}
@@ -78,10 +86,17 @@
       </div>
       {#if parts.nested}
         <Drawer
+          controller={nestedController}
           onOpenChange={(open, details) =>
             recordDrawer(`nested:${open}:${details.reason}`)}
         >
-          <DrawerTrigger>{drawerFixture.nested.trigger}</DrawerTrigger>
+          {#if parts.nestedTrigger}
+            <DrawerTrigger>{drawerFixture.nested.trigger}</DrawerTrigger>
+          {:else}
+            <button onclick={() => nestedController.open()}
+              >{drawerFixture.nested.trigger}</button
+            >
+          {/if}
           {#if parts.backdrop}<DrawerBackdrop class="drawer-backdrop" />{/if}
           <DrawerContent class="drawer">
             <DrawerTitle class="title">{drawerFixture.nested.title}</DrawerTitle
@@ -96,6 +111,9 @@
   <output role="status" aria-label="Last action">{action}</output>
   <button onclick={() => controller.open()}>{drawerFixture.controller}</button>
   <button onclick={() => (action = "page")}>{drawerFixture.page}</button>
+  {#if parts.controlled}
+    <button onclick={() => (open = true)}>{drawerFixture.state}</button>
+  {/if}
   {#if parts.shortcut}
     <DrawerTrigger {controller} shortcut={drawerFixture.shortcut.keys}>
       {drawerFixture.shortcut.trigger}

@@ -9,7 +9,11 @@ list are its parts.
   lang="ts"
   generics="T = string, Multiple extends boolean | undefined = false"
 >
-  import type { ChangeDetails, DismissAttemptDetails } from "@ui-sdk/core"
+  import type {
+    ChangeDetails,
+    DismissAttemptDetails,
+    TextChangeDetails,
+  } from "@ui-sdk/core"
   import type { AsyncOptionsStatus } from "@ui-sdk/core/async-options"
   import {
     combobox as comboboxPrimitive,
@@ -24,6 +28,7 @@ list are its parts.
     type ListHighlightDetails,
   } from "@ui-sdk/core/combobox"
   import { setContext, type Snippet } from "svelte"
+  import { sameShape } from "../bindable.svelte"
   import { useFieldControl } from "../field/context"
   import { provideInstance } from "../instance"
   import { useOwnPart } from "../own-part.svelte"
@@ -35,7 +40,7 @@ list are its parts.
   import ComboboxContent from "./combobox-content.svelte"
 
   type ValueDetails = ChangeDetails<ComboboxValueChangeReason>
-  type QueryDetails = ChangeDetails<ComboboxQueryChangeReason>
+  type QueryDetails = TextChangeDetails<ComboboxQueryChangeReason>
   // The value's shape follows `multiple`. The multiple side comes first, so a
   // list in a variable infers `T` as its items.
   type ComboboxValueProps<T, Multiple> =
@@ -79,45 +84,16 @@ list are its parts.
 
   let {
     value = $bindable(),
-    defaultValue,
     query = $bindable(),
-    defaultQuery,
     open = $bindable(),
-    defaultOpen,
-    multiple,
-    maxSelected,
-    items,
-    emptyItems,
-    filter,
-    announcement,
-    itemToValue,
-    itemToLabel,
-    isItemEqualToValue,
-    autoHighlight,
-    keepQuery,
-    pendingAnnouncement,
-    allowCustomValue,
-    status,
-    loop,
-    modal,
-    presentation,
     disabled,
-    readOnly,
-    required,
     name,
-    form,
-    controller,
-    dismissible,
-    debug,
     container,
     onValueChange,
     onQueryChange,
     onOpenChange,
-    onOpenChangeComplete,
-    onHighlight,
-    onLoadMore,
-    onDismissAttempt,
     children,
+    ...options
   }: {
     /** The input's text, which filters the list. Bind it with `bind:query` to control it. Choosing an item sets it to the item's label, or empties it with `multiple`. */
     query?: string
@@ -198,72 +174,47 @@ list are its parts.
   const field = useFieldControl()
   setContext(ContainerKey, () => container)
   const combobox = usePrimitive(comboboxPrimitive, () => ({
+    ...options,
     id,
     get value() {
       return value
     },
-    defaultValue,
     get query() {
       return query
     },
-    defaultQuery,
     get open() {
       return open
     },
-    defaultOpen,
-    multiple,
-    maxSelected,
-    items,
-    emptyItems,
-    filter,
-    announcement,
-    itemToValue,
-    itemToLabel,
-    isItemEqualToValue,
-    autoHighlight,
-    keepQuery,
-    pendingAnnouncement,
-    allowCustomValue,
-    status,
-    loop,
-    modal,
-    presentation,
     disabled: disabled || field?.disabled(),
-    readOnly,
-    required,
     name: name ?? field?.name(),
-    form,
-    controller,
-    dismissible,
-    debug,
     onValueChange: (next: unknown, details: ValueDetails) => {
-      // The callback runs first, so canceling there also keeps a bound `value` as it was.
+      // The callback runs first, so a cancel there keeps `value`, and a value the parent sets there wins.
+      const before = value
       onValueChange?.(next as never, details)
-      if (!details.canceled) {
+      if (!details.canceled && sameShape(value, before)) {
         value = next as never
       }
     },
     onQueryChange: (next: string, details: QueryDetails) => {
+      const before = query
       onQueryChange?.(next, details)
-      if (!details.canceled) {
+      if (!details.canceled && sameShape(query, before)) {
         query = next
       }
     },
     onOpenChange: (next: boolean, details: OpenDetails) => {
+      const before = open
       onOpenChange?.(next, details)
-      if (!details.canceled) {
+      if (!details.canceled && sameShape(open, before)) {
         open = next
       }
     },
-    onOpenChangeComplete,
-    onHighlight,
-    onLoadMore,
-    onDismissAttempt,
   }))
-  useControllerEntry(() => controller, combobox)
+  useControllerEntry(() => options.controller, combobox)
   provideInstance(comboboxPrimitive, combobox)
   provideSheetHeader()
-  // A data combobox renders its list, unless a ComboboxContent is among the children.
+  // A data combobox renders its list, unless a ComboboxContent or a
+  // ComboboxList is among the children.
   const own = useOwnPart(OwnContentKey)
   // The hidden inputs that take part in a form: one for the value, or one
   // more per value with `multiple`. The input's attributes change with the
@@ -277,7 +228,7 @@ list are its parts.
   )
 </script>
 
-{@render children?.()}{#if items && !own()}
+{@render children?.()}{#if options.items && !own()}
   <ComboboxContent fromRoot />
 {/if}<textarea {...formAttrs}>{formValue}</textarea>{#each values as key (key)}
   <ValueInput owner={combobox} value={key} />
